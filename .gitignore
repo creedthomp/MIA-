@@ -46,3 +46,5 @@ supabase/.temp
 
 # Local edge-function secrets
 supabase/functions/.env
+.vercel
+.env*
