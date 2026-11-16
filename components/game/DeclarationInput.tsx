@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { View, Text, TextInput, TouchableOpacity } from "react-native";
-import { ALL_DECLARATIONS, formatDeclaration } from "@/utils/declarations";
-import { getRank } from "@/utils/rollHierarchy";
+import { ALL_DECLARATIONS, formatDeclaration, isValidDeclaration } from "@/utils/declarations";
 import type { Declaration } from "@/types/game";
 
 import { COLORS, FONT } from "@/theme";
@@ -29,33 +28,32 @@ function suggest(text: string): Declaration | null {
 
 export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Props) {
   const [text, setText] = useState("");
-  const [confirmingLow, setConfirmingLow] = useState(false);
 
   const parsed = parse(text);
   const hint = suggest(text);
 
   const effectiveDeclaration: Declaration | null = parsed ?? (text.length === 2 ? hint : null);
+  // Every claim must meet or beat the last one — can't, bluff higher
   const isBelow =
-    effectiveDeclaration != null &&
-    currentDeclaration != null &&
-    getRank(effectiveDeclaration) < getRank(currentDeclaration);
+    effectiveDeclaration != null && !isValidDeclaration(effectiveDeclaration, currentDeclaration);
 
   let hintText = "";
   let hintColor = C.fgMuted;
 
   if (text.length === 2) {
     if (parsed != null) {
-      if (parsed === 21) {
-        hintText = "MIA — beats everything";
+      if (isBelow) {
+        hintText = `Doesn't meet or beat ${formatDeclaration(currentDeclaration!)} — you must bluff.`;
+        hintColor = C.warn;
+      } else if (parsed === 21) {
+        hintText = "MiA! — beats everything";
         hintColor = C.warn;
       } else if (parsed % 11 === 0) {
-        hintText = isBelow ? "Doubles — below the call. Costs 1 life." : "Doubles — beats any normal roll";
-        hintColor = isBelow ? C.warn : C.ok;
+        hintText = "Doubles — beats any normal roll";
+        hintColor = C.ok;
       } else {
-        hintText = isBelow
-          ? `Below ${formatDeclaration(currentDeclaration!)} — declaring this costs 1 life.`
-          : `${formatDeclaration(parsed)} — valid call`;
-        hintColor = isBelow ? C.warn : C.ok;
+        hintText = `${formatDeclaration(parsed)} — valid call`;
+        hintColor = C.ok;
       }
     } else if (hint != null) {
       hintText = `Higher die first — did you mean ${formatDeclaration(hint)}?`;
@@ -66,16 +64,10 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
     }
   }
 
-  const canDeclare = effectiveDeclaration != null && !disabled;
+  const canDeclare = effectiveDeclaration != null && !isBelow && !disabled;
 
   function handlePress() {
     if (!canDeclare || effectiveDeclaration == null) return;
-    // Below-floor declarations cost a life — require a second tap to confirm
-    if (isBelow && !confirmingLow) {
-      setConfirmingLow(true);
-      return;
-    }
-    setConfirmingLow(false);
     onDeclare(effectiveDeclaration);
     setText("");
   }
@@ -89,15 +81,14 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
 
   let buttonLabel = "Type roll";
   if (effectiveDeclaration != null) {
-    if (isBelow) buttonLabel = confirmingLow ? "Confirm — lose 1 life" : "Declare (−1 life)";
-    else buttonLabel = `Declare ${formatDeclaration(effectiveDeclaration)}`;
+    buttonLabel = isBelow ? "Claim higher" : `Declare ${formatDeclaration(effectiveDeclaration)}`;
   }
 
   return (
     <View style={{ alignItems: "center" }}>
       <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 6 }}>
         {currentDeclaration != null
-          ? `Declare your roll — beat ${formatDeclaration(currentDeclaration)}`
+          ? `Declare your roll — meet or beat ${formatDeclaration(currentDeclaration)}`
           : "Declare your roll"}
       </Text>
       <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
@@ -105,7 +96,6 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
           value={text}
           onChangeText={(t) => {
             setText(t.replace(/[^0-9]/g, "").slice(0, 2));
-            setConfirmingLow(false);
           }}
           keyboardType="numeric"
           maxLength={2}
@@ -136,24 +126,14 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
             paddingHorizontal: 16,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: !canDeclare
-              ? C.surface
-              : isBelow
-              ? confirmingLow ? C.warn : "transparent"
-              : C.accent,
-            borderWidth: isBelow && canDeclare && !confirmingLow ? 1.5 : 0,
-            borderColor: C.warn,
+            backgroundColor: canDeclare ? C.accent : C.surface,
           }}
         >
           <Text
             style={{
               fontWeight: "700",
               fontSize: 13,
-              color: !canDeclare
-                ? C.fgFaint
-                : isBelow
-                ? confirmingLow ? "#141414" : C.warn
-                : C.onAccent,
+              color: canDeclare ? C.onAccent : C.fgFaint,
             }}
           >
             {buttonLabel}

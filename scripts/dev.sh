@@ -23,7 +23,16 @@ fi
 
 # 2. Supabase local stack
 echo "→ starting supabase..."
+# After a VM restart Docker revives the containers itself, and `supabase start`
+# fails if it checks while the database is still recovering — wait that out.
+for _ in {1..30}; do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' supabase_db_Mia 2>/dev/null)" = "starting" ] || break
+  sleep 2
+done
 supabase start
+# `supabase start` exits early when the stack is already up, leaving the edge
+# runtime stopped if Docker didn't revive it (functions then return 503).
+docker start supabase_edge_runtime_Mia >/dev/null 2>&1 || true
 echo "  supabase     ready"
 
 # 3. Expo dev server

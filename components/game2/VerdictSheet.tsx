@@ -23,6 +23,7 @@ interface VerdictSheetProps {
   loserName: string;
   loserIsYou?: boolean;
   livesLost: number;
+  shielded?: boolean; // loser's Black Cup took the strike
   isEliminated: boolean;
   revealedRoll: Roll;
   declared: Declaration;
@@ -35,6 +36,7 @@ export function VerdictSheet({
   loserName,
   loserIsYou,
   livesLost,
+  shielded,
   isEliminated,
   revealedRoll,
   declared,
@@ -108,8 +110,12 @@ export function VerdictSheet({
           }}
         >
           <Text style={{ fontFamily: MONO, color: wasHonest ? C.truth : C.lie, fontWeight: "700", fontSize: 13 }}>
-            {loserName} {loserIsYou ? "lose" : "loses"} {livesLost} {livesLost === 1 ? "life" : "lives"}
-            {isEliminated ? " — out" : ""}
+            {shielded
+              ? `${loserName} ${loserIsYou ? "block" : "blocks"} it — Black Cup shield`
+              : <>
+                  {loserName} {loserIsYou ? "take" : "takes"} {livesLost === 1 ? "a strike" : `${livesLost} strikes`}
+                  {isEliminated ? " — out" : ""}
+                </>}
           </Text>
         </View>
 

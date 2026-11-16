@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { View, Text, useWindowDimensions } from "react-native";
+import { View, Text, Image, useWindowDimensions } from "react-native";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -9,20 +10,26 @@ import Animated, {
   withDelay,
   Easing,
 } from "react-native-reanimated";
-import { DiceCup, CUP_W, CUP_AREA_H } from "./DiceCup";
+import { DiceCup, CUP_W } from "./DiceCup";
 import { Die } from "./Die";
+import { TableFelt } from "./TableFelt";
+import { TableSideSign } from "./TableSideSign";
+import { RAIL, sideColumnWidth, tableRx } from "./tableGeometry";
 import { PlayerPlaque, type TablePlayer } from "./PlayerPlaque";
 import { EmoteBubble } from "@/components/game/EmoteBubble";
 import { formatDeclaration } from "@/utils/declarations";
 import type { Declaration, Roll, DieValue } from "@/types/game";
 import type { EmoteId } from "@/types/realtimeEvents";
+import { DEFAULT_TABLE_LOOK, type TableStyleId } from "@/utils/tableLook";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, FONT, TABLE_STYLES } from "@/theme";
 
 const MONO = FONT.brand;
 const C = COLORS;
 
 const REVEAL_DIE = 32;
+const LAMP_SPILL = 120; // how far the lamp's glow reaches past the rail
+const LOGO_ASPECT = 442 / 754; // assets/mia-logo-mark.png
 
 interface GameTable2Props {
   players: TablePlayer[]; // in turn order
@@ -38,6 +45,8 @@ interface GameTable2Props {
   cupInteractive: boolean;
   revealRoll: Roll | null;
   cupTint?: string;
+  tableStyle?: TableStyleId;
+  signSeed?: string; // room id — lights the neon sign beside the table, given room
   emotes?: Record<string, { emote: EmoteId; key: number }>; // active emote bubble per player id
 }
 
@@ -55,6 +64,8 @@ export function GameTable2({
   cupInteractive,
   revealRoll,
   cupTint,
+  tableStyle = DEFAULT_TABLE_LOOK.tableStyle,
+  signSeed,
   emotes,
 }: GameTable2Props) {
   const { width, height } = useWindowDimensions();
@@ -62,11 +73,13 @@ export function GameTable2({
   // Stadium-shaped table: Rx/Ry are the horizontal/vertical semi-axes.
   // Ry keeps enough headroom that a cup on the far pad clears the top seat;
   // Rx stretches toward the screen edges for the oval look.
-  const Rx = Math.max(120, Math.min(width / 2 - 40, 300));
+  const Rx = tableRx(width);
   const Ry = Math.max(100, Math.min(height * 0.26, Rx * 0.78, 190));
   const cx = width / 2;
+  const sideColumn = sideColumnWidth(width);
   const cy = Ry + 124;
   const TABLE_H = 2 * Ry + 248;
+  const logoW = Math.min(170, Ry * 1.1);
 
   const n = players.length;
   const myIdx = Math.max(0, players.findIndex((p) => p.id === myId));
@@ -170,61 +183,70 @@ export function GameTable2({
 
   return (
     <View style={{ width, height: TABLE_H }}>
-      {/* Rail */}
+      {/* Neon sign on the wall, left of the table */}
+      {signSeed != null && sideColumn > 0 && (
+        <TableSideSign seed={signSeed} column={sideColumn} centerY={cy} />
+      )}
+
+      {/* Lamp — a warm pool of light over the table */}
+      <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden" }} pointerEvents="none">
+        <Svg
+          width={(Rx + LAMP_SPILL) * 2}
+          height={(Ry + LAMP_SPILL) * 2}
+          style={{ position: "absolute", left: cx - Rx - LAMP_SPILL, top: cy - Ry - LAMP_SPILL }}
+          pointerEvents="none"
+        >
+          <Defs>
+            <RadialGradient id="tableLamp" cx="0.5" cy="0.5" rx="0.5" ry="0.5">
+              <Stop offset="0" stopColor={C.lamp} stopOpacity={0.11} />
+              <Stop offset="0.6" stopColor={C.lamp} stopOpacity={0.04} />
+              <Stop offset="1" stopColor={C.lamp} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#tableLamp)" />
+        </Svg>
+      </View>
+
+      {/* Rail + felt (the View carries the drop shadow) */}
       <View
         style={{
           position: "absolute",
-          left: cx - Rx - 14,
-          top: cy - Ry - 14,
-          width: (Rx + 14) * 2,
-          height: (Ry + 14) * 2,
-          borderRadius: Ry + 14,
-          backgroundColor: C.rail,
-          borderWidth: 1,
-          borderColor: C.railEdge,
+          left: cx - Rx - RAIL,
+          top: cy - Ry - RAIL,
+          borderRadius: Ry + RAIL,
+          backgroundColor: TABLE_STYLES[tableStyle].rail,
           shadowColor: "#000",
           shadowOffset: { width: 0, height: 14 },
           shadowOpacity: 0.6,
           shadowRadius: 26,
           elevation: 16,
         }}
-      />
+        pointerEvents="none"
+      >
+        <TableFelt
+          width={(Rx + RAIL) * 2}
+          height={(Ry + RAIL) * 2}
+          rail={RAIL}
+          tableStyle={tableStyle}
+          rings={[Ry * 0.28, Ry * 0.55]}
+          print={{ top: "THE DICE NEVER LIE", bottom: "TRUTH IS OPTIONAL", inset: Ry * 0.415 }}
+        />
+      </View>
 
-      {/* Felt */}
-      <View
+      {/* Logo printed into the felt, under the call */}
+      <Image
+        source={require("@/assets/mia-logo-mark.png")}
         style={{
           position: "absolute",
-          left: cx - Rx,
-          top: cy - Ry,
-          width: Rx * 2,
-          height: Ry * 2,
-          borderRadius: Ry,
-          backgroundColor: C.felt,
-          borderWidth: 1,
-          borderColor: "#20232a",
+          left: cx - logoW / 2,
+          top: cy - logoW * LOGO_ASPECT / 2,
+          width: logoW,
+          height: logoW * LOGO_ASPECT,
+          tintColor: TABLE_STYLES[tableStyle].print,
+          opacity: 0.55, // quieter than the slogans so the call reads on top
         }}
+        resizeMode="contain"
       />
-
-      {/* Inset racetrack lines */}
-      {[0.28, 0.55].map((f) => {
-        const inset = Ry * f;
-        return (
-          <View
-            key={f}
-            style={{
-              position: "absolute",
-              left: cx - (Rx - inset),
-              top: cy - (Ry - inset),
-              width: (Rx - inset) * 2,
-              height: (Ry - inset) * 2,
-              borderRadius: Ry - inset,
-              borderWidth: 1,
-              borderColor: C.feltRing,
-            }}
-            pointerEvents="none"
-          />
-        );
-      })}
 
       {/* Center — the call to beat */}
       <View

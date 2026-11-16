@@ -279,7 +279,7 @@ function TableMockup() {
 const STEPS = [
   { n: "01", title: "Roll in secret",   desc: "Shake both dice under the cup. Only you see the result — everyone else sees the cup.", color: COLORS.accent },
   { n: "02", title: "Claim higher",     desc: "Announce a roll higher than the last player. Tell the truth… or lie through your teeth.", color: COLORS.secondary },
-  { n: "03", title: "Call the bluff",   desc: "Doubt them? Lift the cup. Wrong and you lose a life — right and they lose one.", color: COLORS.warn },
+  { n: "03", title: "Call the bluff",   desc: "Doubt them? Lift the cup. Wrong and you take a strike — right and they do. Five strikes and you're out.", color: COLORS.warn },
 ];
 
 const FEATURES = [

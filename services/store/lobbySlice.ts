@@ -1,4 +1,4 @@
-import type { RoomType } from "@/services/roomService";
+import type { RoomType } from "@/utils/roomType";
 
 export interface LobbySlice {
   currentRoomId: string | null;

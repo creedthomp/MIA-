@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -11,65 +11,20 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { Die } from "./Die";
+import { CupArt, CUP_ART_W, CUP_ART_H } from "./CupArt";
 import type { DieValue, Roll } from "@/types/game";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, CUP_COLORS, FONT } from "@/theme";
 
 const MONO = FONT.brand;
 const ACCENT = COLORS.accent;
 
-export const CUP_W = 68;
+export const CUP_W = CUP_ART_W;
 export const CUP_AREA_H = 118;
 
 const DICE_SIZE = 32;
 const LIFT_DISTANCE = 96;
-const CUP_H = 74;
-const MOUTH_Y = 8 + CUP_H; // where the cup's mouth meets the felt
-
-// Multiply a hex color's rgb by `f` (clamped) — cheap shading for the cup tint
-function shade(hex: string, f: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
-  const r = c((n >> 16) & 255);
-  const g = c((n >> 8) & 255);
-  const b = c(n & 255);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
-}
-
-// Cup drawn inverted (mouth down, covering the dice): base cap flaring to the mouth
-function buildSections(tint: string) {
-  return [
-    { w: 40, h: 10, bg: shade(tint, 1.14), rTop: 6 },
-    { w: 46, h: 12, bg: shade(tint, 0.8) },
-    { w: 52, h: 13, bg: tint },
-    { w: 57, h: 13, bg: shade(tint, 0.8) },
-    { w: 61, h: 13, bg: tint },
-    { w: 66, h: 3,  bg: shade(tint, 1.65) },
-    { w: 68, h: 10, bg: shade(tint, 1.28), rBottom: 5 },
-  ];
-}
-
-function CupBody({ tint }: { tint: string }) {
-  const sections = useMemo(() => buildSections(tint), [tint]);
-  return (
-    <View style={{ alignItems: "center", width: CUP_W }}>
-      {sections.map((s, i) => (
-        <View
-          key={i}
-          style={{
-            width: s.w,
-            height: s.h,
-            backgroundColor: s.bg,
-            borderTopLeftRadius: s.rTop ?? 0,
-            borderTopRightRadius: s.rTop ?? 0,
-            borderBottomLeftRadius: s.rBottom ?? 0,
-            borderBottomRightRadius: s.rBottom ?? 0,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
+const MOUTH_Y = 8 + CUP_ART_H; // where the cup's mouth meets the felt
 
 interface DiceCupProps {
   roll: Roll | null;
@@ -88,7 +43,7 @@ export function DiceCup({
   isRolling,
   interactive,
   isMyTurn,
-  tint = "#24262b",
+  tint = CUP_COLORS.black.tint,
 }: DiceCupProps) {
   const liftY = useSharedValue(0);
   const shakeX = useSharedValue(0);
@@ -224,7 +179,7 @@ export function DiceCup({
           disabled={!interactive}
           activeOpacity={interactive ? 0.85 : 1}
         >
-          <CupBody tint={tint} />
+          <CupArt tint={tint} />
         </TouchableOpacity>
       </Animated.View>
 

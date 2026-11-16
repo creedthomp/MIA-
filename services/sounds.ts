@@ -1,26 +1,9 @@
-import { Audio } from "expo-av";
+import { createAudioPlayer, type AudioPlayer } from "expo-audio";
 import { EMOTES, type EmoteVoice } from "@/utils/emotes";
 import type { EmoteId } from "@/types/realtimeEvents";
 
 // Sounds are best-effort — failures (autoplay policy, missing audio output)
 // should never interrupt gameplay.
-
-let emotePop: Audio.Sound | null = null;
-
-export async function playEmotePop(): Promise<void> {
-  try {
-    if (!emotePop) {
-      const { sound } = await Audio.Sound.createAsync(
-        require("../assets/sounds/emote-pop.wav"),
-        { volume: 0.5 }
-      );
-      emotePop = sound;
-    }
-    await emotePop.replayAsync();
-  } catch {
-    // ignore
-  }
-}
 
 // Metro needs static literal paths, so every clip is listed. Keys match the
 // filenames in EMOTES[...].sound, prefixed by voice.
@@ -55,7 +38,7 @@ const VOICE_CLIPS: Record<string, number> = {
   "male/Male Type 2 Thinking 25.wav": require("../assets/sounds/male/Male Type 2 Thinking 25.wav"),
 };
 
-const loadedVoices: Record<string, Audio.Sound> = {};
+const loadedVoices: Record<string, AudioPlayer> = {};
 
 /** Plays the emote's line in that player's voice. Silent emotes are a no-op. */
 export async function playEmoteVoice(
@@ -71,26 +54,21 @@ export async function playEmoteVoice(
 
   try {
     if (!loadedVoices[key]) {
-      const { sound } = await Audio.Sound.createAsync(asset, { volume: 0.8 });
-      loadedVoices[key] = sound;
+      const player = createAudioPlayer(asset);
+      player.volume = 0.8;
+      loadedVoices[key] = player;
     }
-    await loadedVoices[key].replayAsync();
+    await loadedVoices[key].seekTo(0);
+    loadedVoices[key].play();
   } catch {
     // ignore
   }
 }
 
 export async function unloadSounds(): Promise<void> {
-  try {
-    await emotePop?.unloadAsync();
-  } catch {
-    // ignore
-  }
-  emotePop = null;
-
   for (const key of Object.keys(loadedVoices)) {
     try {
-      await loadedVoices[key].unloadAsync();
+      loadedVoices[key].remove();
     } catch {
       // ignore
     }

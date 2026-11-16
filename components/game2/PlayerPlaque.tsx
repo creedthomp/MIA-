@@ -10,8 +10,9 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { PlayerCharacter } from "./PlayerCharacter";
+import type { AvatarTint } from "@/utils/avatar";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, FONT, avatarColor } from "@/theme";
 
 const MONO = FONT.brand;
 const C = COLORS;
@@ -28,7 +29,8 @@ export interface TablePlayer {
   name: string;
   lives: number;
   isActive: boolean;
-  characterId?: string; // real character art later; undefined → filler bust
+  characterId?: string; // SkullId from the player's avatar; undefined → filler bust
+  tint?: AvatarTint;    // avatar tint key; defaults to mono
 }
 
 interface PlayerPlaqueProps {
@@ -90,6 +92,8 @@ export function PlayerPlaque({
     opacity: chipIn.value,
     transform: [{ translateY: 6 * (1 - chipIn.value) }, { scale: 0.85 + 0.15 * chipIn.value }],
   }));
+
+  const tint = avatarColor(player.tint ?? "mono");
 
   return (
     <View
@@ -166,6 +170,7 @@ export function PlayerPlaque({
         <PlayerCharacter
           seed={player.id}
           characterId={player.characterId}
+          tint={tint}
           width={PORTRAIT_W - 6}
           height={PORTRAIT_H - 8}
         />

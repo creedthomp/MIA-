@@ -1,9 +1,10 @@
 import { describe, it, expect } from "bun:test";
 import { applyLifeLoss } from "../lives";
 import type { Player } from "@/types/game";
+import { resolveAvatar } from "../avatar";
 
 function makePlayer(id: string, lives: number): Player {
-  return { userId: id, displayName: id, lives, turnOrder: 0, isActive: lives > 0 };
+  return { userId: id, displayName: id, lives, turnOrder: 0, isActive: lives > 0, avatar: resolveAvatar({ id }) };
 }
 
 describe("applyLifeLoss", () => {

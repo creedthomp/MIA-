@@ -85,7 +85,7 @@ Deno.serve(async (req: Request) => {
     // Elimination order (first eliminated first) → placement.
     // Eliminations arrive as different event types across the three code paths:
     //   challenge  → type "life_lost" with payload.isEliminated
-    //   forfeit    → type "forfeit"   with payload.isEliminated
+    //   timeout    → type "timeout"   with payload.isEliminated
     //   disconnect → type "disconnected" (always an elimination)
     // So fetch all events in order and classify in JS.
     const { data: allEvents } = await admin

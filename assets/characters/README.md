@@ -1,18 +1,27 @@
-# Character art
+# Character art — skull avatars
 
-Seats render a rectangular **portrait frame** (poker-app style, ~54×58 shown);
-the character is cover-fit and clipped inside it, so art should be a
-**head-and-shoulders bust crop** on a transparent background (~512px tall).
+Players are represented by one of 20 monochrome skulls (pirate, viking, crown,
+jester, astronaut, …). The same skull is the player's profile picture (hub
+header, lobby list) and their character in the seat frame at the table.
 
-To wire art in, register it in `components/game2/PlayerCharacter.tsx`:
+- `skulls.ts` — **generated**; path data for every skull, each on its own
+  square viewBox. Rendered by `components/SkullAvatar.tsx` via react-native-svg
+  and tinted at render time via `avatarColor` in `theme.ts`. The `mono` tint
+  is the neutral: bone on the dark theme, ink on a light one.
+- Source sheet: `scripts/skull-art/skulls-sheet.svg` (Illustrator export, one
+  fused compound path). Regenerate after editing it:
 
-```ts
-const CHARACTERS: Record<string, number> = {
-  rook: require("../../assets/characters/rook.png"),
-  // ...
-};
-```
+  ```bash
+  node scripts/skull-art/split.mjs --sheet   # also writes docs/art-ref/skulls-*.png
+  ```
 
-Assign one to a seat by setting `characterId` on the `TablePlayer` passed into
-`GameTable2` (build it from the player's profile/choice). Any seat without a
-matching `characterId` renders the filler bust silhouette automatically.
+## Which skull a player gets
+
+Players pick a skull and a tint in Settings → Avatar; the choice is stored on
+`profiles.avatar_skull` / `avatar_tint` (migration `20240013_avatar.sql`).
+Until they pick, `resolveAvatar` in `utils/avatar.ts` derives a stable default
+from the user id, so every client agrees without a round trip.
+
+Seats read `characterId` + `tint` on the `TablePlayer` passed into `GameTable2`;
+the game screen sets them from each player's resolved avatar. Any seat without a
+known skull id still renders the filler bust silhouette.

@@ -84,7 +84,7 @@ export async function fetchFriendsLeaderboard(myId: string): Promise<LeaderRow[]
     .sort((a, b) => b.trophies - a.trophies);
 }
 
-// Is this user the current global #1 (the "Mia")? Requires ≥1 ranked game.
+// Is this user the current global #1 ("MIA")? Requires ≥1 ranked game.
 export async function fetchIsMia(userId: string): Promise<boolean> {
   const { data } = await db
     .from("player_stats")

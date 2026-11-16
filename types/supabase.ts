@@ -216,18 +216,24 @@ export type Database = {
       }
       profiles: {
         Row: {
+          avatar_skull: string | null
+          avatar_tint: string | null
           created_at: string
           display_name: string
           friend_code: string | null
           id: string
         }
         Insert: {
+          avatar_skull?: string | null
+          avatar_tint?: string | null
           created_at?: string
           display_name: string
           friend_code?: string | null
           id: string
         }
         Update: {
+          avatar_skull?: string | null
+          avatar_tint?: string | null
           created_at?: string
           display_name?: string
           friend_code?: string | null
@@ -274,40 +280,97 @@ export type Database = {
         Row: {
           code: string
           created_at: string
+          cup_color: string
+          current_declaration: number | null
+          current_turn_user_id: string | null
           host_id: string
           id: string
           max_players: number
+          previous_turn_user_id: string | null
           ranked_finalized: boolean
           status: string
+          super_cups: boolean
+          table_style: string
+          turn_direction: number
+          turn_started_at: string | null
           type: string
         }
         Insert: {
           code: string
           created_at?: string
+          cup_color?: string
+          current_declaration?: number | null
+          current_turn_user_id?: string | null
           host_id: string
           id?: string
           max_players?: number
+          previous_turn_user_id?: string | null
           ranked_finalized?: boolean
           status?: string
+          super_cups?: boolean
+          table_style?: string
+          turn_direction?: number
+          turn_started_at?: string | null
           type?: string
         }
         Update: {
           code?: string
           created_at?: string
+          cup_color?: string
+          current_declaration?: number | null
+          current_turn_user_id?: string | null
           host_id?: string
           id?: string
           max_players?: number
+          previous_turn_user_id?: string | null
           ranked_finalized?: boolean
           status?: string
+          super_cups?: boolean
+          table_style?: string
+          turn_direction?: number
+          turn_started_at?: string | null
           type?: string
         }
         Relationships: []
+      }
+      super_cup_uses: {
+        Row: {
+          consumed: boolean
+          created_at: string
+          cup_id: string
+          room_id: string
+          user_id: string
+        }
+        Insert: {
+          consumed?: boolean
+          created_at?: string
+          cup_id: string
+          room_id: string
+          user_id: string
+        }
+        Update: {
+          consumed?: boolean
+          created_at?: string
+          cup_id?: string
+          room_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "super_cup_uses_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      is_client_request: { Args: never; Returns: boolean }
       is_room_member: { Args: { p_room_id: string }; Returns: boolean }
     }
     Enums: {

@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Text, TouchableOpacity, View, SafeAreaView } from "react-native";
+import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View, SafeAreaView } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "@/services/supabase";
 import { useStore } from "@/services/store";
-import { startGame } from "@/services/roomService";
+import { leaveLobby, setSuperCups, setTableLook, startGame } from "@/services/roomService";
+import { SkullAvatar } from "@/components/SkullAvatar";
+import { TableLookPicker } from "@/components/TableLookPicker";
+import { GameModePicker } from "@/components/GameModePicker";
+import { resolveAvatar, type Avatar } from "@/utils/avatar";
+import { isQuickMatch, isRanked } from "@/utils/roomType";
+import { resolveTableLook, type TableLook } from "@/utils/tableLook";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, FONT, avatarColor } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
@@ -19,12 +25,16 @@ type Room = {
   type: string;
   max_players: number;
   created_at: string;
+  table_style: string;
+  cup_color: string;
+  super_cups: boolean;
 };
 
 type LobbyPlayer = {
   id: string;
   user_id: string;
   display_name: string;
+  avatar: Avatar;
 };
 
 const QUICKMATCH_SECONDS = 120;
@@ -52,19 +62,25 @@ export default function LobbyScreen() {
       .from("room_players").select("id, user_id").eq("room_id", roomId);
     if (!rp?.length) { setPlayers([]); return; }
     const { data: profiles } = await supabase
-      .from("profiles").select("id, display_name").in("id", rp.map((p) => p.user_id));
-    setPlayers(rp.map((p) => ({
-      id: p.id,
-      user_id: p.user_id,
-      display_name: profiles?.find((pr) => pr.id === p.user_id)?.display_name ?? "Unknown",
-    })));
+      .from("profiles").select("id, display_name, avatar_skull, avatar_tint").in("id", rp.map((p) => p.user_id));
+    setPlayers(rp.map((p) => {
+      const profile = profiles?.find((pr) => pr.id === p.user_id);
+      return {
+        id: p.id,
+        user_id: p.user_id,
+        display_name: profile?.display_name ?? "Unknown",
+        avatar: resolveAvatar(profile ?? { id: p.user_id }),
+      };
+    }));
   }, [roomId]);
 
   const handleStart = useCallback(async () => {
     if (startingRef.current || !roomId) return;
     startingRef.current = true;
     setStarting(true);
-    await startGame(roomId);
+    const { error } = await startGame(roomId);
+    // Let the host (or the countdown) try again
+    if (error) { startingRef.current = false; setStarting(false); }
   }, [roomId]);
 
   useEffect(() => {
@@ -88,17 +104,26 @@ export default function LobbyScreen() {
         setRoom(updated);
         if (updated.status === "active") router.replace(`/game/${roomId}` as never);
       })
-      .subscribe();
+      .subscribe(async (status) => {
+        if (status !== "SUBSCRIBED") return;
+        // The room may have started (or players joined) before the channel
+        // was live — catch up so no one is left waiting in a started lobby
+        loadPlayers();
+        const { data } = await supabase.from("rooms").select("*").eq("id", roomId).single();
+        if (!data) return;
+        setRoom(data as Room);
+        if (data.status === "active") router.replace(`/game/${roomId}` as never);
+      });
     return () => { supabase.removeChannel(channel); };
   }, [roomId, loadPlayers]);
 
   useEffect(() => {
-    if (!room || room.type !== "quickmatch") return;
+    if (!room || !isQuickMatch(room.type)) return;
     if (players.length >= room.max_players) handleStart();
   }, [players.length, room, handleStart]);
 
   useEffect(() => {
-    if (!room || room.type !== "quickmatch") return;
+    if (!room || !isQuickMatch(room.type)) return;
     const deadline = new Date(room.created_at).getTime() + QUICKMATCH_SECONDS * 1000;
     function tick() {
       const remaining = Math.max(0, deadline - Date.now());
@@ -112,6 +137,23 @@ export default function LobbyScreen() {
 
   const isHost  = user?.id === room?.host_id;
   const canStart = players.length >= MIN_PLAYERS;
+
+  // Optimistic — the rooms UPDATE subscription confirms it for everyone
+  const changeLook = useCallback((patch: Partial<TableLook>) => {
+    if (!roomId) return;
+    setRoom((r) => r && {
+      ...r,
+      table_style: patch.tableStyle ?? r.table_style,
+      cup_color: patch.cupColor ?? r.cup_color,
+    });
+    setTableLook(roomId, patch);
+  }, [roomId]);
+
+  const changeMode = useCallback((superCups: boolean) => {
+    if (!roomId) return;
+    setRoom((r) => r && { ...r, super_cups: superCups });
+    setSuperCups(roomId, superCups);
+  }, [roomId]);
 
   if (!room) {
     return (
@@ -134,11 +176,19 @@ export default function LobbyScreen() {
 
         {/* ── Header ── */}
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 }}>
-          <TouchableOpacity onPress={() => router.back()} style={{ padding: 6, marginRight: 10 }}>
+          <TouchableOpacity
+            onPress={() => {
+              // Free the seat so a quick match doesn't start with a ghost
+              if (roomId && user) leaveLobby(roomId, user.id);
+              router.back();
+            }}
+            accessibilityLabel="Leave lobby"
+            style={{ padding: 6, marginRight: 10 }}
+          >
             <Ionicons name="arrow-back" size={22} color={C.fgMuted} />
           </TouchableOpacity>
           <Text style={{ flex: 1, fontSize: 18, fontWeight: "700", color: C.fg, letterSpacing: -0.5 }}>
-            {room.type === "quickmatch" ? "Quick Match" : "Lobby"}
+            {room.type === "quickmatch" ? "Quick Match" : room.type === "quickmatch_super" ? "Quick Match · Super Cups" : "Lobby"}
           </Text>
           <View style={{
             flexDirection: "row", alignItems: "center", gap: 6,
@@ -151,6 +201,9 @@ export default function LobbyScreen() {
             </Text>
           </View>
         </View>
+
+        {/* Cards + players scroll; the action stays pinned below */}
+        <ScrollView style={{ flex: 1 }}>
 
         {/* ── Room code card (private) ── */}
         {room.type === "private" && (
@@ -172,7 +225,7 @@ export default function LobbyScreen() {
         )}
 
         {/* ── Quickmatch countdown card ── */}
-        {room.type === "quickmatch" && timeLeft !== null && (
+        {isQuickMatch(room.type) && timeLeft !== null && (
           <View style={{
             marginHorizontal: 20, marginBottom: 16,
             backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
@@ -192,8 +245,24 @@ export default function LobbyScreen() {
           </View>
         )}
 
+        {/* ── Table look ── */}
+        <TableLookPicker
+          look={resolveTableLook(room)}
+          editable={room.type === "private" && isHost}
+          caption={isQuickMatch(room.type) ? "Dealt at random" : "Host's pick"}
+          onChange={changeLook}
+        />
+
+        {/* ── Game mode (a quick match's mode comes from its room type) ── */}
+        <GameModePicker
+          superCups={room.super_cups}
+          ranked={isRanked(room.type)}
+          editable={room.type === "private" && isHost}
+          onChange={changeMode}
+        />
+
         {/* ── Player list ── */}
-        <View style={{ flex: 1, paddingHorizontal: 20 }}>
+        <View style={{ paddingHorizontal: 20 }}>
           <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.fgFaint, textTransform: "uppercase", marginBottom: 12 }}>
             Players
           </Text>
@@ -215,12 +284,11 @@ export default function LobbyScreen() {
                 {/* Avatar */}
                 <View style={{
                   width: 36, height: 36, borderRadius: 18,
-                  backgroundColor: isPlayerHost && room.type === "private" ? C.accent : C.surface2,
+                  backgroundColor: C.surface2, borderWidth: 1,
+                  borderColor: isPlayerHost && room.type === "private" ? C.accent : C.border,
                   alignItems: "center", justifyContent: "center", marginRight: 12,
                 }}>
-                  <Text style={{ color: isPlayerHost && room.type === "private" ? C.onAccent : C.fgMuted, fontWeight: "700", fontSize: 14 }}>
-                    {p.display_name.charAt(0).toUpperCase()}
-                  </Text>
+                  <SkullAvatar skull={p.avatar.skull} size={26} color={avatarColor(p.avatar.tint)} />
                 </View>
 
                 <Text style={{ flex: 1, color: C.fg, fontSize: 15, fontWeight: isMe ? "600" : "400" }}>
@@ -244,6 +312,8 @@ export default function LobbyScreen() {
             );
           })}
         </View>
+
+        </ScrollView>
 
         {/* ── Bottom action ── */}
         <View style={{ paddingHorizontal: 20, paddingBottom: 32, paddingTop: 16 }}>

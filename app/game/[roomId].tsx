@@ -7,29 +7,40 @@ import {
   ActivityIndicator,
   SafeAreaView,
   Platform,
+  BackHandler,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "@/services/supabase";
 import { useStore } from "@/services/store";
+import { roundPlayerOrder } from "@/services/store/gameSlice";
 import { subscribeToGame, unsubscribeFromGame, broadcastGameEvent } from "@/services/gameChannel";
-import { initGameTurn } from "@/services/gameService";
-import { playEmotePop, playEmoteVoice, unloadSounds } from "@/services/sounds";
+import { playEmoteVoice, unloadSounds } from "@/services/sounds";
 import { voiceForUser } from "@/utils/voice";
-import { formatDeclaration } from "@/utils/declarations";
-import { getRank } from "@/utils/rollHierarchy";
-import { nextActivePlayer } from "@/utils/turnOrder";
+import { resolveAvatar } from "@/utils/avatar";
+import { isQuickMatch, isRanked } from "@/utils/roomType";
+import { DEFAULT_TABLE_LOOK, resolveTableLook, type TableLook } from "@/utils/tableLook";
+import { formatDeclaration, isValidDeclaration } from "@/utils/declarations";
 import { GameTable2 } from "@/components/game2/GameTable2";
+import { RoomBackdrop } from "@/components/game2/RoomBackdrop";
+import { TableTagline } from "@/components/game2/TableTagline";
+import { sideColumnWidth } from "@/components/game2/tableGeometry";
 import { VerdictSheet } from "@/components/game2/VerdictSheet";
 import type { TablePlayer } from "@/components/game2/PlayerPlaque";
 import { DeclarationInput } from "@/components/game/DeclarationInput";
 import { EmotePicker } from "@/components/game/EmotePicker";
+import { SuperCupTray, type SuperCupState } from "@/components/game/SuperCupTray";
 import { fetchIsMia } from "@/services/leaderboard";
+import { fetchEntitlements } from "@/services/purchases";
+import { ownedSuperCups, SUPER_CUPS, type SuperCupId } from "@/utils/superCups";
 import { sendRequest } from "@/services/friends";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { isTurnOverdue, turnSecondsLeft } from "@/utils/turnClock";
 import type { Player, Declaration, Roll } from "@/types/game";
 import type { ChallengeResolvedPayload, EmoteId } from "@/types/realtimeEvents";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, CUP_COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
@@ -40,17 +51,29 @@ const VERDICT_DELAY_MS = 2600;
 const VERDICT_AUTO_MS = 3000;
 // How long an emote bubble stays on screen (bubble self-fades just before this)
 const EMOTE_VISIBLE_MS = 2450;
+// How long the "X played a Super Cup" line stays up
+const CUP_NOTICE_MS = 2600;
+// How long the "X left the table" / "X ran out of time" banner stays up
+const TABLE_NOTICE_MS = 3500;
+// Under this many seconds the turn clock turns red
+const CLOCK_WARN_SECONDS = 10;
+// Stuck between rounds or on a challenge this long (past the reveal) → re-read
+// the turn from the server: the player who should broadcast it may have dropped
+const ROUND_STALL_MS = 5000;
+const CHALLENGE_STALL_MS = 8000;
 
 // Edge function response shape (superset of the broadcast payload)
 interface ChallengeResult {
   wasHonest: boolean;
   loserUserId: string;
   livesLost: number;
+  shielded: boolean;
   newLives: number;
   isEliminated: boolean;
   revealedRoll: Roll;
   declared: Declaration;
   winnerUserId: string | null;
+  nextStarterUserId: string | null;
 }
 
 export default function GameScreen() {
@@ -69,9 +92,12 @@ export default function GameScreen() {
     initGame,
     applyBroadcastEvent,
     setMyRoll,
+    syncFromServer,
+    setPassing,
     resetGame,
   } = useStore();
 
+  const { width } = useWindowDimensions();
   const [loading, setLoading] = useState(true);
   const [isRolling, setIsRolling] = useState(false);
   const [peeking, setPeeking] = useState(false);
@@ -85,9 +111,27 @@ export default function GameScreen() {
   const [activeEmotes, setActiveEmotes] = useState<Record<string, { emote: EmoteId; key: number }>>({});
   const [isMia, setIsMia] = useState(false); // current global #1 gets the crown emote
   const [friendAdded, setFriendAdded] = useState<Set<string>>(new Set());
+  const [tableLook, setTableLookState] = useState<TableLook>(DEFAULT_TABLE_LOOK);
+  // Super Cups — only populated when the room has the mode on
+  const [myCups, setMyCups] = useState<SuperCupId[]>([]);
+  // One Super Cup per game: the one played (Black stays armed until it saves you)
+  const [playedCup, setPlayedCup] = useState<{ id: SuperCupId; state: SuperCupState } | null>(null);
+  const [cupBusy, setCupBusy] = useState<SuperCupId | null>(null);
+  const [reverseOn, setReverseOn] = useState(false);          // Purple, applies at declare
+  const [passTarget, setPassTarget] = useState<string | null>(null); // Blue
+  const [xrayRoll, setXrayRoll] = useState<Roll | null>(null); // Red, seen only by me
+  const [cupNotice, setCupNotice] = useState<string | null>(null);
+  const [tableNotice, setTableNotice] = useState<string | null>(null);
+  const [leaveConfirm, setLeaveConfirm] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  // Turn clock — local start of the current turn (ms), null while no one is on it
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
-  const startingRef = useRef(false);
+  // One Roll / Pull It / Declare request at a time (double taps)
+  const actionBusyRef = useRef(false);
   const isRankedRef = useRef(false);
+  const isQuickMatchRef = useRef(false);
   const finalizedRef = useRef(false);
   const verdictTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const verdictAutoRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,6 +140,13 @@ export default function GameScreen() {
   const revealDataRef = useRef<ChallengeResolvedPayload | null>(null);
   const emoteTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const emoteKeyRef = useRef(0);
+  const cupNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tableNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Turn clock: the turn already reported as overdue, and a pending retry
+  const timeoutReportedRef = useRef<number | null>(null);
+  const timeoutRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Who opens the next round — from resolve-challenge, used by the challenger
+  const nextStarterRef = useRef<string | null>(null);
 
   const myPlayer = gamePlayers.find((p) => p.userId === user?.id);
   const currentPlayer = gamePlayers.find((p) => p.userId === currentTurnUserId);
@@ -103,6 +154,8 @@ export default function GameScreen() {
   const isMyTurn = currentTurnUserId === user?.id;
   const amIActive = myPlayer?.isActive ?? false;
   const canPullIt = isMyTurn && currentDeclaration != null && previousTurnUserId != null;
+  // Blue Cup: declaring without having rolled
+  const isPassing = phase === "my_turn_declare" && myActualRoll == null;
 
   const tablePlayers: TablePlayer[] = [...gamePlayers]
     .sort((a, b) => a.turnOrder - b.turnOrder)
@@ -111,6 +164,8 @@ export default function GameScreen() {
       name: p.displayName,
       lives: p.lives,
       isActive: p.isActive,
+      characterId: p.avatar.skull,
+      tint: p.avatar.tint,
     }));
 
   // Initial setup
@@ -118,41 +173,18 @@ export default function GameScreen() {
     if (!roomId || !user) return;
     const userId = user.id;
 
-    async function handlePlayerLeft(disconnectedUserId: string) {
-      if (!roomId) return;
-
-      const { data, error } = await supabase.functions.invoke("handle-disconnect", {
-        body: { roomId, disconnectedUserId },
-      });
-
-      if (error || !data || data.error || data.alreadyInactive) return;
-
-      await broadcastGameEvent({
-        type: "LIFE_LOST",
-        payload: { userId: disconnectedUserId, newLives: 0, isEliminated: true },
-      });
-
-      if (data.winnerUserId) {
-        await broadcastGameEvent({
-          type: "GAME_OVER",
-          payload: { winnerUserId: data.winnerUserId },
-        });
-      } else {
-        // Give the store a tick to apply the LIFE_LOST event before starting next round
-        setTimeout(() => startNextRound(disconnectedUserId), 200);
-      }
-    }
-
     async function setup() {
       const { data: room } = await supabase
         .from("rooms")
-        .select("host_id, type")
+        .select("host_id, type, table_style, cup_color, super_cups, current_turn_user_id")
         .eq("id", roomId)
         .single();
 
       if (!room) { router.back(); return; }
+      setTableLookState(resolveTableLook(room));
       const isHost = room.host_id === userId;
-      isRankedRef.current = room.type === "quickmatch";
+      isRankedRef.current = isRanked(room.type);
+      isQuickMatchRef.current = isQuickMatch(room.type);
 
       const { data: rp } = await supabase
         .from("room_players")
@@ -163,33 +195,36 @@ export default function GameScreen() {
 
       const { data: profiles } = await supabase
         .from("profiles")
-        .select("id, display_name")
+        .select("id, display_name, avatar_skull, avatar_tint")
         .in("id", rp.map((p) => p.user_id));
 
-      const players: Player[] = rp.map((p) => ({
-        userId: p.user_id,
-        displayName: profiles?.find((pr) => pr.id === p.user_id)?.display_name ?? "Unknown",
-        lives: p.lives,
-        turnOrder: p.turn_order,
-        isActive: p.is_active,
-      }));
+      const players: Player[] = rp.map((p) => {
+        const profile = profiles?.find((pr) => pr.id === p.user_id);
+        return {
+          userId: p.user_id,
+          displayName: profile?.display_name ?? "Unknown",
+          lives: p.lives,
+          turnOrder: p.turn_order,
+          isActive: p.is_active,
+          avatar: resolveAvatar(profile ?? { id: p.user_id }),
+        };
+      });
 
       initGame(players, userId);
       setLoading(false);
       fetchIsMia(userId).then(setIsMia);
+      if (room.super_cups) fetchEntitlements().then((e) => setMyCups(ownedSuperCups(e)));
 
       await subscribeToGame(
         roomId,
         (event) => { applyBroadcastEvent(event, userId); },
         (isConnected) => { setConnected(isConnected); },
-        { myUserId: userId, isHost, onPlayerLeft: handlePlayerLeft },
+        { myUserId: userId, isHost, onPlayerLeft: reportLeft },
       );
 
-      if (isHost && !startingRef.current) {
-        startingRef.current = true;
-        await new Promise((r) => setTimeout(r, 1500));
-        await initGameTurn(roomId, players);
-      }
+      // The server deals the seats and picks the opener when the room goes
+      // active (20240019), so a fresh game and a rejoin both load from it
+      await resyncFromServer();
     }
 
     setup();
@@ -198,6 +233,9 @@ export default function GameScreen() {
       if (verdictTimerRef.current) clearTimeout(verdictTimerRef.current);
       if (verdictAutoRef.current) clearTimeout(verdictAutoRef.current);
       for (const t of Object.values(emoteTimersRef.current)) clearTimeout(t);
+      if (cupNoticeTimerRef.current) clearTimeout(cupNoticeTimerRef.current);
+      if (tableNoticeTimerRef.current) clearTimeout(tableNoticeTimerRef.current);
+      if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
       unloadSounds();
       unsubscribeFromGame();
       resetGame();
@@ -210,15 +248,38 @@ export default function GameScreen() {
 
     switch (lastEvent.type) {
       case "ROUND_STARTED": {
-        if (verdictTimerRef.current) clearTimeout(verdictTimerRef.current);
-        if (verdictAutoRef.current) clearTimeout(verdictAutoRef.current);
-        setPeeking(false);
-        setActionError(null);
-        setRevealData(null);
-        revealDataRef.current = null;
-        setShowVerdict(false);
-        setChallengerName(null);
-        setRoundKey((k) => k + 1);
+        resetRoundPresentation();
+        startTurnClock();
+        break;
+      }
+
+      case "ROLL_DECLARED": {
+        setXrayRoll(null);
+        startTurnClock();
+        break;
+      }
+
+      case "PLAYER_LEFT":
+      case "TURN_TIMED_OUT": {
+        const { userId } = lastEvent.payload;
+        const isMe = userId === user?.id;
+        const name = gamePlayers.find((p) => p.userId === userId)?.displayName ?? "Someone";
+        showTableNotice(
+          lastEvent.type === "PLAYER_LEFT"
+            ? `${name} left the table`
+            : isMe ? "You ran out of time — strike" : `${name} ran out of time — strike`,
+        );
+        break;
+      }
+
+      case "SUPER_CUP": {
+        const { userId, cupId } = lastEvent.payload;
+        const who = userId === user?.id
+          ? "You"
+          : gamePlayers.find((p) => p.userId === userId)?.displayName ?? "Someone";
+        setCupNotice(`${who} played ${SUPER_CUPS[cupId].name} — ${SUPER_CUPS[cupId].title}`);
+        if (cupNoticeTimerRef.current) clearTimeout(cupNoticeTimerRef.current);
+        cupNoticeTimerRef.current = setTimeout(() => setCupNotice(null), CUP_NOTICE_MS);
         break;
       }
 
@@ -236,6 +297,12 @@ export default function GameScreen() {
       // Everyone (challenger included — broadcasts echo to self) watches the same
       // reveal: cup lifts aside, dice sit on the felt, then the verdict card drops.
       case "CHALLENGE_RESOLVED": {
+        if (lastEvent.payload.shielded && lastEvent.payload.loserUserId === user?.id) {
+          setPlayedCup({ id: "black", state: "used" });
+        }
+        setXrayRoll(null);
+        if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
+        setTurnStartedAt(null);
         setRevealData(lastEvent.payload);
         revealDataRef.current = lastEvent.payload;
         setChallengerName(null);
@@ -260,6 +327,7 @@ export default function GameScreen() {
       }
 
       case "GAME_OVER": {
+        setTurnStartedAt(null);
         // Score the ranked match. Every client fires this; the edge function
         // atomically claims the room so it runs exactly once.
         if (isRankedRef.current && !finalizedRef.current) {
@@ -274,7 +342,6 @@ export default function GameScreen() {
         // Muting hides other players' emotes; your own always show
         const muted = useStore.getState().emotesMuted;
         if (muted && userId !== user?.id) break;
-        playEmotePop();
         // Voice line in that player's voice — silenced by the mute setting
         if (!muted) playEmoteVoice(emote, voiceForUser(userId));
         emoteKeyRef.current += 1;
@@ -294,6 +361,190 @@ export default function GameScreen() {
     }
   }, [lastEvent]);
 
+  // Turn clock — ticks while someone is on it; past zero, every client at the
+  // table reports the turn (the player on the clock may have walked off).
+  // The server checks its own clock, and only the first report lands.
+  const clockLive =
+    turnStartedAt != null &&
+    !revealData &&
+    (phase === "my_turn_pre_roll" || phase === "my_turn_declare" || phase === "others_turn");
+
+  useEffect(() => {
+    if (!clockLive) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [clockLive]);
+
+  useEffect(() => {
+    if (!clockLive || turnStartedAt == null) return;
+    if (timeoutReportedRef.current === turnStartedAt || !isTurnOverdue(turnStartedAt, now)) return;
+    timeoutReportedRef.current = turnStartedAt;
+    reportTimeout();
+  }, [clockLive, turnStartedAt, now]);
+
+  const secondsLeft = clockLive && turnStartedAt != null ? turnSecondsLeft(turnStartedAt, now) : null;
+
+  // Nobody opened the next round, or a challenge never resolved (the player
+  // who drives it dropped mid-sequence) — fall back to the server's turn state
+  useEffect(() => {
+    if (phase !== "waiting" && phase !== "challenge_pending") return;
+    const ms = phase === "challenge_pending"
+      ? CHALLENGE_STALL_MS
+      : (revealData ? VERDICT_DELAY_MS + VERDICT_AUTO_MS : 0) + ROUND_STALL_MS;
+    const id = setTimeout(() => { resyncFromServer(); }, ms);
+    return () => clearTimeout(id);
+  }, [phase, revealData]);
+
+  // Android hardware back gets the same leave prompt as the back arrow
+  useEffect(() => {
+    if (!amIActive || phase === "game_over") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setLeaveConfirm(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [amIActive, phase]);
+
+  function resetRoundPresentation() {
+    if (verdictTimerRef.current) clearTimeout(verdictTimerRef.current);
+    if (verdictAutoRef.current) clearTimeout(verdictAutoRef.current);
+    setPeeking(false);
+    setActionError(null);
+    setRevealData(null);
+    revealDataRef.current = null;
+    setShowVerdict(false);
+    setChallengerName(null);
+    setRoundKey((k) => k + 1);
+    setXrayRoll(null);
+    setReverseOn(false);
+    setPassTarget(null);
+  }
+
+  // Rebuild the table from the server (rooms + room_players): on rejoin, and
+  // when the broadcast that should have moved the game on never arrived
+  async function resyncFromServer() {
+    if (!roomId || !user) return;
+    const [{ data: room }, { data: rp }] = await Promise.all([
+      supabase
+        .from("rooms")
+        .select("status, current_turn_user_id, previous_turn_user_id, current_declaration, turn_started_at")
+        .eq("id", roomId)
+        .single(),
+      supabase
+        .from("room_players")
+        .select("user_id, lives, is_active, turn_order")
+        .eq("room_id", roomId),
+    ]);
+    if (!room || !rp) return;
+
+    const players = rp.map((p) => ({ userId: p.user_id, lives: p.lives, isActive: p.is_active }));
+    const active = rp.filter((p) => p.is_active).sort((a, b) => a.turn_order - b.turn_order);
+
+    if (room.status !== "active") {
+      syncFromServer({ players, turn: null }, user.id);
+      if (room.status === "finished" && active.length === 1 && useStore.getState().phase !== "game_over") {
+        applyBroadcastEvent({ type: "GAME_OVER", payload: { winnerUserId: active[0].user_id } }, user.id);
+      }
+      return;
+    }
+
+    // Before the first call the opener is the lowest active seat (as on the server)
+    const currentTurnUserId = room.current_turn_user_id ?? active[0]?.user_id;
+    if (!currentTurnUserId) return;
+
+    syncFromServer({
+      players,
+      turn: {
+        currentTurnUserId,
+        previousTurnUserId: room.previous_turn_user_id,
+        currentDeclaration: room.current_declaration,
+      },
+    }, user.id);
+    if (revealDataRef.current) resetRoundPresentation();
+    if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
+    timeoutRetryRef.current = null;
+    const startedAt = room.turn_started_at ? Date.parse(room.turn_started_at) : Date.now();
+    setTurnStartedAt(Math.min(startedAt, Date.now()));
+  }
+
+  function startTurnClock() {
+    if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
+    timeoutRetryRef.current = null;
+    setTurnStartedAt(Date.now());
+  }
+
+  function showTableNotice(text: string) {
+    setTableNotice(text);
+    if (tableNoticeTimerRef.current) clearTimeout(tableNoticeTimerRef.current);
+    tableNoticeTimerRef.current = setTimeout(() => setTableNotice(null), TABLE_NOTICE_MS);
+  }
+
+  async function reportTimeout() {
+    if (!roomId) return;
+    const { data, error } = await supabase.functions.invoke("turn-timeout", { body: { roomId } });
+    if (error || !data || data.error || data.alreadyHandled) {
+      // Someone else handled it (or the game moved on). If their broadcasts
+      // never show up (a new turn clears this timer), read the server's state.
+      timeoutRetryRef.current = setTimeout(() => { resyncFromServer(); }, ROUND_STALL_MS);
+      return;
+    }
+
+    // Our clock ran ahead of the server's — try again when it's due
+    if (data.retryInMs != null) {
+      timeoutRetryRef.current = setTimeout(reportTimeout, (data.retryInMs as number) + 250);
+      return;
+    }
+
+    const timedOutUserId = data.timedOutUserId as string;
+    await broadcastGameEvent({ type: "TURN_TIMED_OUT", payload: { userId: timedOutUserId } });
+    await broadcastGameEvent({
+      type: "LIFE_LOST",
+      payload: { userId: timedOutUserId, newLives: data.newLives, isEliminated: data.isEliminated },
+    });
+    await finishRoundAfterExit(data.winnerUserId, data.nextStarterUserId);
+  }
+
+  // A player is out of the game for leaving: the host reports dropped players
+  // (presence), and a player walking out reports themselves.
+  async function reportLeft(leftUserId: string) {
+    if (!roomId) return;
+    const { data, error } = await supabase.functions.invoke("handle-disconnect", {
+      body: { roomId, disconnectedUserId: leftUserId },
+    });
+    if (error || !data || data.error || data.alreadyInactive) return;
+
+    await broadcastGameEvent({ type: "PLAYER_LEFT", payload: { userId: leftUserId } });
+    await broadcastGameEvent({
+      type: "LIFE_LOST",
+      payload: { userId: leftUserId, newLives: 0, isEliminated: true },
+    });
+    await finishRoundAfterExit(data.winnerUserId, data.nextStarterUserId);
+  }
+
+  // After a timeout or a leave: end the game, or open the next round
+  async function finishRoundAfterExit(winnerUserId: string | null, nextStarterUserId: string | null) {
+    if (winnerUserId) {
+      await broadcastGameEvent({ type: "GAME_OVER", payload: { winnerUserId } });
+    } else if (nextStarterUserId) {
+      await startNextRound(nextStarterUserId);
+    }
+  }
+
+  function handleBack() {
+    if (amIActive && phase !== "game_over") setLeaveConfirm(true);
+    else router.back();
+  }
+
+  async function leaveGame() {
+    if (!user) return;
+    setLeaving(true);
+    await reportLeft(user.id);
+    setLeaving(false);
+    setLeaveConfirm(false);
+    router.back();
+  }
+
   // ---------- Actions ----------
 
   async function sendEmote(emote: EmoteId) {
@@ -301,78 +552,151 @@ export default function GameScreen() {
     await broadcastGameEvent({ type: "EMOTE", payload: { userId: user.id, emote } });
   }
 
-  async function handleRoll() {
-    if (!roomId) return;
+  async function rollDice(): Promise<Roll | null> {
+    const { data, error } = await supabase.functions.invoke("roll-dice", { body: { roomId } });
+    if (error || !data || data.error) {
+      setActionError(data?.error ?? "Roll failed. Try again.");
+      return null;
+    }
+    return data.roll as Roll;
+  }
+
+  // Gold / Green replace the roll itself
+  async function handleRoll(cupId?: "gold" | "green") {
+    if (!roomId || actionBusyRef.current) return;
+    actionBusyRef.current = true;
     setIsRolling(true);
     setPeeking(false);
     setActionError(null);
+    setXrayRoll(null);
 
-    const [invokeResult] = await Promise.all([
-      supabase.functions.invoke("roll-dice", { body: { roomId } }),
+    const [roll] = await Promise.all([
+      cupId ? invokeSuperCup(cupId).then((r) => r?.roll ?? null) : rollDice(),
       new Promise<void>((r) => setTimeout(r, 2000)),
     ]);
-    const { data, error } = invokeResult;
 
     setIsRolling(false);
-
-    if (error || !data || data.error) {
-      setActionError(data?.error ?? "Roll failed. Try again.");
-      return;
-    }
+    if (!roll) { actionBusyRef.current = false; return; }
 
     // Brief settle pause before showing the declare input
     await new Promise<void>((r) => setTimeout(r, 200));
-    setMyRoll(data.roll as Roll);
+    actionBusyRef.current = false;
+    setMyRoll(roll);
+  }
+
+  // Spends a Super Cup server-side. null = refused (error shown).
+  async function invokeSuperCup(cupId: SuperCupId): Promise<{ roll: Roll | null } | null> {
+    if (!roomId || !user) return null;
+    setCupBusy(cupId);
+    setActionError(null);
+    const { data, error } = await supabase.functions.invoke("use-super-cup", {
+      body: { roomId, cupId },
+    });
+    setCupBusy(null);
+
+    if (error || !data || data.error) {
+      setActionError(data?.error ?? "Couldn't play that cup. Try again.");
+      return null;
+    }
+
+    await markCupPlayed(cupId);
+    return { roll: (data.roll as Roll | null) ?? null };
+  }
+
+  async function markCupPlayed(cupId: SuperCupId) {
+    if (!user) return;
+    setPlayedCup({ id: cupId, state: cupId === "black" ? "armed" : "used" });
+    // The Black Cup shield stays secret until it saves you
+    if (cupId !== "black") {
+      await broadcastGameEvent({ type: "SUPER_CUP", payload: { userId: user.id, cupId } });
+    }
+  }
+
+  async function handleSuperCup(cupId: SuperCupId) {
+    switch (cupId) {
+      case "gold":
+      case "green":
+        await handleRoll(cupId);
+        break;
+      case "blue":
+        // Spent on declare, once the target and call are picked
+        setPassTarget(null);
+        setPassing(true);
+        break;
+      case "red": {
+        const result = await invokeSuperCup("red");
+        if (result?.roll) setXrayRoll(result.roll);
+        break;
+      }
+      case "purple":
+        setReverseOn((on) => !on);
+        break;
+      case "black":
+        await invokeSuperCup("black");
+        break;
+    }
+  }
+
+  // Super Cups are played on your own turn, one per game
+  function canPlayCup(cupId: SuperCupId): boolean {
+    if (playedCup || !isMyTurn) return false;
+    switch (cupId) {
+      case "gold":
+      case "green":
+        return phase === "my_turn_pre_roll";
+      case "blue":
+      case "red":
+        return phase === "my_turn_pre_roll" && canPullIt && !xrayRoll;
+      case "purple":
+        return phase === "my_turn_declare" && !isPassing;
+      case "black":
+        return phase === "my_turn_pre_roll" || phase === "my_turn_declare";
+    }
   }
 
   async function handleDeclare(declaration: Declaration) {
     if (!user || !roomId) return;
     setActionError(null);
 
-    const isBelowFloor =
-      currentDeclaration != null &&
-      getRank(declaration) < getRank(currentDeclaration);
+    // Every claim must meet or beat the last one (DeclarationInput already blocks this)
+    if (!isValidDeclaration(declaration, currentDeclaration)) return;
 
-    if (isBelowFloor) {
-      // Below floor → immediate life loss, no challenge
-      const { gamePlayers: current } = useStore.getState();
-      const nextPlayer = nextActivePlayer(current, user.id);
+    if (isPassing && !passTarget) return;
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
 
-      const { data, error } = await supabase.functions.invoke("report-forfeit", {
-        body: { roomId },
-      });
+    // Blue / Purple are played as part of the call
+    const cupId: SuperCupId | undefined = isPassing ? "blue" : reverseOn ? "purple" : undefined;
+    if (cupId) setCupBusy(cupId);
+    const { data, error } = await supabase.functions.invoke("declare-roll", {
+      body: { roomId, declaration, cupId, nextUserId: isPassing ? passTarget : undefined },
+    });
+    setCupBusy(null);
 
-      if (error || !data || data.error) {
-        setActionError(data?.error ?? "Action failed. Try again.");
-        return;
-      }
-
-      await broadcastGameEvent({
-        type: "LIFE_LOST",
-        payload: { userId: user.id, newLives: data.newLives, isEliminated: data.isEliminated },
-      });
-
-      if (data.winnerUserId) {
-        await broadcastGameEvent({ type: "GAME_OVER", payload: { winnerUserId: data.winnerUserId } });
-      } else {
-        await startNextRound(nextPlayer.userId);
-      }
-
-      setPeeking(false);
+    if (error || !data || data.error) {
+      actionBusyRef.current = false;
+      setActionError(data?.error ?? "Call failed. Try again.");
       return;
     }
 
-    // Normal declaration
+    if (cupId) await markCupPlayed(cupId);
+
+    // The server decided who's next — everyone follows that
     await broadcastGameEvent({
       type: "ROLL_DECLARED",
-      payload: { userId: user.id, declaration },
+      payload: { userId: user.id, declaration, nextUserId: data.nextUserId as string },
     });
 
+    actionBusyRef.current = false;
     setPeeking(false);
+    setReverseOn(false);
+    setPassTarget(null);
   }
 
   async function handlePullIt() {
     if (!roomId || !currentDeclaration || !previousTurnUserId || !user) return;
+    if (actionBusyRef.current) return;
+    actionBusyRef.current = true;
 
     setActionError(null);
 
@@ -381,13 +705,12 @@ export default function GameScreen() {
       payload: { challengerUserId: user.id },
     });
 
+    // The server reads the call and caller from its own turn state
     const { data, error } = await supabase.functions.invoke("resolve-challenge", {
-      body: {
-        roomId,
-        declared: currentDeclaration,
-        previousUserId: previousTurnUserId,
-      },
+      body: { roomId },
     });
+
+    actionBusyRef.current = false;
 
     if (error || !data || data.error) {
       setActionError(data?.error ?? "Challenge failed. Try again.");
@@ -397,6 +720,7 @@ export default function GameScreen() {
     }
 
     const result = data as ChallengeResult;
+    nextStarterRef.current = result.nextStarterUserId;
 
     // Broadcast the resolution — echoes back to this client too, which is what
     // kicks off the shared reveal choreography for everyone at once.
@@ -407,6 +731,7 @@ export default function GameScreen() {
         challengerUserId: user.id,
         loserUserId: result.loserUserId,
         livesLost: result.livesLost,
+        shielded: result.shielded,
         newLives: result.newLives,
         isEliminated: result.isEliminated,
         revealedRoll: result.revealedRoll,
@@ -414,14 +739,16 @@ export default function GameScreen() {
       },
     });
 
-    await broadcastGameEvent({
-      type: "LIFE_LOST",
-      payload: {
-        userId: result.loserUserId,
-        newLives: result.newLives,
-        isEliminated: result.isEliminated,
-      },
-    });
+    if (!result.shielded) {
+      await broadcastGameEvent({
+        type: "LIFE_LOST",
+        payload: {
+          userId: result.loserUserId,
+          newLives: result.newLives,
+          isEliminated: result.isEliminated,
+        },
+      });
+    }
 
     if (result.winnerUserId) {
       await broadcastGameEvent({
@@ -444,33 +771,18 @@ export default function GameScreen() {
     const iAmChallenger = data.challengerUserId === user.id;
     if (!iAmChallenger || useStore.getState().winnerId) return;
 
-    // The player after the one who lost a life opens the next round
-    const { gamePlayers: latest } = useStore.getState();
-    const starter = nextActivePlayer(latest, data.loserUserId).userId;
-    await startNextRound(starter);
+    // The server already picked the opener: the player after the loser
+    if (nextStarterRef.current) await startNextRound(nextStarterRef.current);
   }
 
   async function startNextRound(starterUserId: string) {
-    // Read latest state — store may have updated after LIFE_LOST was applied
-    const { gamePlayers: latest } = useStore.getState();
-    const active = latest
-      .filter((p) => p.isActive)
-      .sort((a, b) => a.turnOrder - b.turnOrder);
-
-    if (active.length < 2) return; // game over — already handled
-
-    // Starter goes first; fall back to first active if they were eliminated
-    const starterActive = active.find((p) => p.userId === starterUserId);
-    const starter = starterActive ?? active[0];
-    const starterIdx = active.findIndex((p) => p.userId === starter.userId);
-
-    // Rotate so starter goes first
-    const rotated = [...active.slice(starterIdx), ...active.slice(0, starterIdx)];
-    const playerOrder = rotated.map((p) => p.userId);
+    // The server picked the starter (always an active seat); every seat keeps
+    // its place, so this doesn't wait on the LIFE_LOST echo
+    const playerOrder = roundPlayerOrder(useStore.getState().gamePlayers, starterUserId);
 
     await broadcastGameEvent({
       type: "ROUND_STARTED",
-      payload: { currentTurnUserId: starter.userId, playerOrder },
+      payload: { currentTurnUserId: starterUserId, playerOrder },
     });
   }
 
@@ -495,6 +807,8 @@ export default function GameScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <RoomBackdrop />
+
       {/* ── Verdict sheet ── */}
       {showVerdict && revealData && (
         <VerdictSheet
@@ -503,6 +817,7 @@ export default function GameScreen() {
           loserName={loserName}
           loserIsYou={loserIsYou}
           livesLost={revealData.livesLost}
+          shielded={revealData.shielded}
           isEliminated={revealData.isEliminated}
           revealedRoll={revealData.revealedRoll as Roll}
           declared={revealData.declared}
@@ -538,8 +853,8 @@ export default function GameScreen() {
               Last one standing.
             </Text>
 
-            {/* Add players you just played (ranked lobbies = strangers) */}
-            {isRankedRef.current && gamePlayers.some((p) => p.userId !== user?.id) && (
+            {/* Add players you just played (quick-match lobbies = strangers) */}
+            {isQuickMatchRef.current && gamePlayers.some((p) => p.userId !== user?.id) && (
               <View style={{ alignSelf: "stretch", marginBottom: 22 }}>
                 <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 8 }}>
                   Add players
@@ -590,7 +905,8 @@ export default function GameScreen() {
           }}
         >
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={handleBack}
+            accessibilityLabel="Leave the table"
             style={{ padding: 6, marginRight: 10 }}
           >
             <Ionicons name="arrow-back" size={20} color={C.fg} />
@@ -637,6 +953,38 @@ export default function GameScreen() {
         </View>
       )}
 
+      {/* ── Leave / time-out banner ── */}
+      {tableNotice && (
+        <View
+          pointerEvents="none"
+          style={{
+            alignSelf: "center", marginTop: 6, marginHorizontal: 20,
+            backgroundColor: C.surface, borderWidth: 1, borderColor: C.danger,
+            borderRadius: 999, paddingVertical: 7, paddingHorizontal: 16,
+          }}
+        >
+          <Text style={{ fontFamily: MONO, color: C.danger, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 }}>
+            {tableNotice}
+          </Text>
+        </View>
+      )}
+
+      {/* ── Leave confirmation ── */}
+      <ConfirmDialog
+        visible={leaveConfirm}
+        eyebrow="Leave table"
+        title="Are you sure you want to leave?"
+        body={
+          isRankedRef.current
+            ? "You'll be out of this game, and it counts as a ranked loss."
+            : "You'll be out of this game. The table plays on without you."
+        }
+        confirmLabel="Leave"
+        busy={leaving}
+        onConfirm={leaveGame}
+        onCancel={() => setLeaveConfirm(false)}
+      />
+
       {/* ── Table ── */}
       <View>
         <GameTable2
@@ -650,8 +998,11 @@ export default function GameScreen() {
           peeking={peeking}
           isRolling={isRolling}
           onTogglePeek={() => setPeeking((p) => !p)}
-          cupInteractive={isMyTurn && phase === "my_turn_declare"}
-          revealRoll={revealData ? (revealData.revealedRoll as Roll) : null}
+          cupInteractive={isMyTurn && phase === "my_turn_declare" && !isPassing}
+          revealRoll={revealData ? (revealData.revealedRoll as Roll) : xrayRoll}
+          tableStyle={tableLook.tableStyle}
+          cupTint={CUP_COLORS[tableLook.cupColor].tint}
+          signSeed={roomId ?? ""}
           emotes={activeEmotes}
         />
         <EmotePicker onSend={sendEmote} bonusIds={isMia ? ["crown"] : undefined} />
@@ -660,16 +1011,72 @@ export default function GameScreen() {
       {/* ── Declaration input — right below the table ── */}
       {phase === "my_turn_declare" && isMyTurn && amIActive && !revealData && (
         <View style={{ marginTop: 2 }}>
+          {isPassing && (
+            <View style={{ alignItems: "center", marginBottom: 10, paddingHorizontal: 20 }}>
+              <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 6 }}>
+                Hot Potato — hand the cup to
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6 }}>
+                {gamePlayers.filter((p) => p.isActive && p.userId !== user?.id).map((p) => {
+                  const selected = passTarget === p.userId;
+                  return (
+                    <TouchableOpacity
+                      key={p.userId}
+                      onPress={() => setPassTarget(p.userId)}
+                      accessibilityState={{ selected }}
+                      style={{
+                        borderRadius: 8, borderWidth: 1.5, paddingVertical: 6, paddingHorizontal: 12,
+                        borderColor: selected ? C.accent : C.border,
+                        backgroundColor: selected ? C.surface2 : C.surface,
+                      }}
+                    >
+                      <Text style={{ color: C.fg, fontSize: 13, fontWeight: selected ? "700" : "400" }}>
+                        {p.displayName} · {p.lives}♥
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TouchableOpacity onPress={() => setPassing(false)} style={{ marginTop: 6, padding: 4 }}>
+                <Text style={{ fontFamily: MONO, fontSize: 10, color: C.fgFaint }}>cancel — roll instead</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <DeclarationInput
             key={roundKey}
             currentDeclaration={currentDeclaration}
             onDeclare={handleDeclare}
+            disabled={(isPassing && !passTarget) || cupBusy != null}
+          />
+        </View>
+      )}
+
+      {/* ── Table talk — fills the gap, gives way when the declare input is up ── */}
+      <View style={{ flex: 1, minHeight: 0, overflow: "hidden", justifyContent: "center" }}>
+        {sideColumnWidth(width) === 0 && <TableTagline seed={roomId ?? ""} />}
+      </View>
+
+      {/* ── Super Cups ── */}
+      {myCups.length > 0 && amIActive && phase !== "game_over" && !revealData && (
+        <View style={{ marginBottom: 12 }}>
+          <SuperCupTray
+            cups={myCups}
+            states={playedCup ? { [playedCup.id]: playedCup.state } : {}}
+            usable={canPlayCup}
+            selected={reverseOn ? "purple" : null}
+            busy={cupBusy}
+            onPress={handleSuperCup}
           />
         </View>
       )}
 
       {/* ── Action panel ── */}
-      <View style={{ paddingHorizontal: 20, paddingBottom: 34, marginTop: "auto" }}>
+      <View style={{ paddingHorizontal: 20, paddingBottom: 34 }}>
+        {cupNotice && (
+          <Text style={{ fontFamily: MONO, color: C.warn, fontSize: 12, textAlign: "center", marginBottom: 8 }}>
+            {cupNotice}
+          </Text>
+        )}
         {actionError && (
           <Text style={{ fontFamily: MONO, color: C.danger, fontSize: 12, textAlign: "center", marginBottom: 8 }}>
             {actionError}
@@ -721,6 +1128,11 @@ export default function GameScreen() {
                 {currentPlayer.displayName}
               </Text>
               …
+              {secondsLeft != null && (
+                <Text style={{ color: secondsLeft <= CLOCK_WARN_SECONDS ? C.danger : C.fgMuted, fontWeight: "700" }}>
+                  {"  "}{secondsLeft}s
+                </Text>
+              )}
             </Text>
           </View>
         )}
@@ -740,6 +1152,11 @@ export default function GameScreen() {
           <View>
             <Text style={{ fontFamily: MONO, color: C.accent, textAlign: "center", fontWeight: "700", fontSize: 11, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>
               Your turn
+              {secondsLeft != null && (
+                <Text style={{ color: secondsLeft <= CLOCK_WARN_SECONDS ? C.danger : C.fgMuted }}>
+                  {" · "}{secondsLeft}s
+                </Text>
+              )}
             </Text>
             <View style={{ flexDirection: "row", gap: 10 }}>
               {canPullIt && (
@@ -759,11 +1176,11 @@ export default function GameScreen() {
                   flex: 1, borderRadius: 14, paddingVertical: 16,
                   alignItems: "center", backgroundColor: C.accent,
                 }}
-                onPress={handleRoll}
+                onPress={() => handleRoll()}
               >
                 <Text style={{ color: C.onAccent, fontWeight: "700", fontSize: 15 }}>Roll</Text>
                 <Text style={{ fontFamily: MONO, color: "rgba(255,255,255,0.6)", fontSize: 9, marginTop: 2 }}>
-                  {currentDeclaration != null ? `then beat ${formatDeclaration(currentDeclaration)}` : "open the round"}
+                  {currentDeclaration != null ? `then meet or beat ${formatDeclaration(currentDeclaration)}` : "open the round"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -773,7 +1190,16 @@ export default function GameScreen() {
         {/* My turn — declaring; peek hint lives on the cup itself */}
         {amIActive && phase === "my_turn_declare" && (
           <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 10, textAlign: "center", letterSpacing: 1 }}>
-            Peek under the cup, then declare — truth optional.
+            {secondsLeft != null && (
+              <Text style={{ color: secondsLeft <= CLOCK_WARN_SECONDS ? C.danger : C.fgMuted, fontWeight: "700" }}>
+                {secondsLeft}s · {" "}
+              </Text>
+            )}
+            {isPassing
+              ? "You haven't seen these dice — call it blind."
+              : reverseOn
+                ? "Reverse is on — your call goes back the other way."
+                : "Peek under the cup, then declare — truth optional."}
           </Text>
         )}
       </View>

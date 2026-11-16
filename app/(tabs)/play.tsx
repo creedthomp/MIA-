@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -21,8 +21,14 @@ import { startCheckout, fetchEntitlements } from "@/services/purchases";
 import { fetchGlobalLeaderboard, fetchMyStats, fetchFriendsLeaderboard, fetchGlobalRank, type LeaderRow, type MyStats } from "@/services/leaderboard";
 import { getOrCreateFriendCode, addFriendByCode, fetchIncomingRequests, acceptRequest, removeFriendship, type FriendRequest } from "@/services/friends";
 import { getTier } from "@/utils/ranking";
+import { resolveAvatar, AVATAR_TINT_IDS, type AvatarTint } from "@/utils/avatar";
+import { SkullAvatar } from "@/components/SkullAvatar";
+import { SKULL_IDS, type SkullId } from "@/assets/characters/skulls";
+import { CupArt } from "@/components/game2/CupArt";
+import { SUPER_CUP_IDS, SUPER_CUPS, superCupItemId } from "@/utils/superCups";
+import { TURN_SECONDS } from "@/utils/turnClock";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, CUP_COLORS, FONT, SUPER_CUP_TINTS, avatarColor } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
@@ -36,6 +42,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "leaderboard", label: "Leaderboard" },
   { id: "settings",    label: "Settings" },
 ];
+
+// Quick Match submenu — each mode is its own matchmaking pool
+const QUICK_MODES = [
+  { type: "quickmatch",       loading: "quick",      label: "Classic",    color: C.secondary, ranked: true,  blurb: "Pure dice and bluffing. Counts toward trophies and the leaderboard." },
+  { type: "quickmatch_super", loading: "superQuick", label: "Super Cups", color: C.warn,      ranked: false, blurb: "Each player may play one owned Super Cup per game." },
+] as const;
 
 // ── Tab bar ──────────────────────────────────────────────────────
 function TabBar({ active, onSelect }: { active: Tab; onSelect: (t: Tab) => void }) {
@@ -105,41 +117,46 @@ function RulesTab() {
       <Section title="Overview">
         <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
           One player at a time, each roll is a secret, each claim is a gamble — and the only thing the table knows for sure is that someone, eventually, is lying.
-          {"\n\n"}Each player starts with 5 lives. Lose all your lives and you're out. Last one standing wins.
+          {"\n\n"}Be the last player remaining. Collect 5 strikes and you're eliminated.
         </Text>
         <RuleRow label="Players" value="2 or more" />
         <RuleRow label="Equipment" value="2 dice + 1 cup" />
         <RuleRow label="Turn order" value="Sequential around the table" />
+        <RuleRow label="Turn clock" value={`${TURN_SECONDS}s — run out, take a strike`} />
       </Section>
 
       <Section title="How it works">
         <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 10 }}>
-          Roll both dice under your cup. Hide the result. State the roll to the table.
-          {"\n\n"}With the current claim, the next player must roll the same number or higher. If your actual roll meets or beats the previous claim, state it honestly. If it doesn't — <Text style={{ color: C.fg, fontStyle: "italic" }}>you must bluff.</Text>
+          Roll both dice under your cup. Hide the result. State the roll to the table — maybe you tell the truth… maybe you don't.
+          {"\n\n"}Each claim must meet or beat the one before it. If your actual roll meets or beats the previous claim, you can state it honestly. If it doesn't — <Text style={{ color: C.fg, fontStyle: "italic" }}>you must bluff.</Text>
+          {"\n\n"}Around and around it goes, the numbers climb until someone decides they've heard enough and challenges the claim.
         </Text>
       </Section>
 
       <Section title="Dice ranking — low to high">
-        <RuleRow label="Normal rolls" value="31 through 65" />
+        <RuleRow label="Non-doubles" value="31, 32, 41 … 64, 65" />
         <RuleRow label="Doubles" value="11, 22, 33, 44, 55, 66" />
-        <RuleRow label="MiA! · 2·1" value="Beats everything" accent />
+        <RuleRow label="MiA! · 21" value="Beats everything" accent />
+        <Text style={{ fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
+          Always state the higher number first. Any double beats every non-double.
+        </Text>
       </Section>
 
       <Section title="Challenging">
         <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
-          Any player may challenge the current roll. The cup is lifted to reveal the truth.
+          The next player may challenge the current roll. The cup is lifted to reveal the truth.
         </Text>
-        <RuleRow label="Bluff caught" value="Liar loses 1 life" accent />
-        <RuleRow label="Challenge wrong" value="Challenger loses 2 lives" />
+        <RuleRow label="Bluff caught" value="Bluffer takes a strike, challenger rolls" accent />
+        <RuleRow label="Challenge wrong" value="Challenger takes a strike, passes the cup" />
         <Text style={{ fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
-          The winner of the challenge starts the new round. Board resets — no minimum to beat.
+          After a challenge the board resets — no minimum to beat.
         </Text>
       </Section>
 
       <Section title="MiA! — the special roll">
         <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted }}>
-          If you roll 2·1, you may immediately declare "Mia!" — no bluffing needed.{"\n\n"}
-          The next player can still roll Mia, creating a chain of escalating tension until someone breaks and calls the lie.
+          If you roll 21, you may immediately declare "MiA!"{"\n\n"}
+          The next player can still roll MiA!, creating a chain until someone is challenged.
         </Text>
       </Section>
 
@@ -148,7 +165,7 @@ function RulesTab() {
           The spirit of the game
         </Text>
         <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, fontStyle: "italic" }}>
-          "MiA! rewards patience, punishes greed, and never forgets a good story. It's the game where the quietest player at the table can walk away with the win."{"\n\n"}
+          "MiA! rewards patience, punishes greed, and never forgets a good story. It's the game where the quietest player at the table can walk away with the win, where a ridiculous claim somehow goes unchallenged, and where someone inevitably says 'There's no way that's true' right before taking their fifth strike."{"\n\n"}
           THE DICE NEVER LIE.{"\n"}The players, however, are under no such obligation.
         </Text>
       </View>
@@ -169,7 +186,7 @@ function TierBadge({ trophies, size = 11 }: { trophies: number; size?: number })
   );
 }
 
-// One leaderboard row. `showMiaCrown` labels the global #1 as "the Mia".
+// One leaderboard row. `showMiaCrown` labels the global #1 as "MIA".
 function LeaderRow({ row, index, isMe, showMiaCrown }: { row: LeaderRow; index: number; isMe: boolean; showMiaCrown?: boolean }) {
   const isMia = showMiaCrown && index === 0;
   return (
@@ -191,7 +208,7 @@ function LeaderRow({ row, index, isMe, showMiaCrown }: { row: LeaderRow; index: 
         </Text>
         {isMia ? (
           <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 1, color: C.secondary, textTransform: "uppercase" }}>
-            👑 The Mia
+            👑 MIA
           </Text>
         ) : (
           <TierBadge trophies={row.trophies} />
@@ -404,7 +421,7 @@ function LeaderboardTab() {
               </View>
             ) : (
               <Text style={{ fontFamily: MONO, fontSize: 12, color: C.fgMuted, lineHeight: 18 }}>
-                Play a <Text style={{ color: C.accent }}>Quick Match</Text> to join the ladder. Only quick matches are ranked.
+                Play a <Text style={{ color: C.accent }}>Classic Quick Match</Text> to join the ladder. Super Cups and private games don't count.
               </Text>
             )}
           </View>
@@ -430,12 +447,12 @@ function LeaderboardTab() {
 // `itemId` must match a key in supabase/functions/_shared/catalog.ts (the
 // server sets the real price). A null itemId is a free default (owned).
 const SHOP_CUPS: { itemId: string | null; name: string; tint: string; price: string | null }[] = [
-  { itemId: null,          name: "Graphite", tint: "#24262b",        price: null },
-  { itemId: "cup_teal",    name: "Teal",     tint: COLORS.accent,    price: "$1.00" },
-  { itemId: "cup_magenta", name: "Magenta",  tint: COLORS.secondary, price: "$1.00" },
-  { itemId: "cup_amber",   name: "Amber",    tint: COLORS.warn,      price: "$1.00" },
-  { itemId: "cup_crimson", name: "Crimson",  tint: "#c0392b",        price: "$1.00" },
-  { itemId: "cup_royal",   name: "Royal",    tint: "#5b5bd6",        price: "$1.00" },
+  { itemId: null,         ...CUP_COLORS.black,  price: null },
+  { itemId: "cup_yellow", ...CUP_COLORS.yellow, price: "$1.00" },
+  { itemId: "cup_pink",   ...CUP_COLORS.pink,   price: "$1.00" },
+  { itemId: "cup_blue",   ...CUP_COLORS.blue,   price: "$1.00" },
+  { itemId: "cup_silver", ...CUP_COLORS.silver, price: "$1.00" },
+  { itemId: "cup_white",  ...CUP_COLORS.white,  price: "$1.00" },
 ];
 
 const SHOP_EMOTES: { itemId: string; emoji: string; label: string; price: string }[] = [
@@ -447,37 +464,16 @@ const SHOP_EMOTES: { itemId: string; emoji: string; label: string; price: string
   { itemId: "emote_target",  emoji: "🎯", label: "Called it", price: "$1.00" },
 ];
 
-// Multiply a hex color's channels by `f` (clamped) for cheap shading.
-function shade(hex: string, f: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
-  const r = c((n >> 16) & 255), g = c((n >> 8) & 255), b = c(n & 255);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
-}
+// Display only — the charged price is supercup_* in catalog.ts
+const SUPER_CUP_PRICE = "$1.99";
 
-// A little upright cup: wide mouth (with a visible opening) tapering to a
-// narrower base, shaded band-by-band for depth — matches the in-game cup.
+// The in-game cup, as it sits on the felt
 function CupSwatch({ tint }: { tint: string }) {
-  const bands: { w: number; h: number; c: string; rBottom?: number }[] = [
-    { w: 44, h: 9, c: tint },
-    { w: 41, h: 9, c: shade(tint, 0.86) },
-    { w: 38, h: 9, c: tint },
-    { w: 34, h: 7, c: shade(tint, 1.12), rBottom: 5 },
-  ];
   return (
     <View style={{ alignItems: "center", marginBottom: 12 }}>
-      {/* Mouth rim + dark opening */}
-      <View style={{ width: 47, height: 12, borderRadius: 6, backgroundColor: shade(tint, 1.16), alignItems: "center", justifyContent: "center" }}>
-        <View style={{ width: 35, height: 5, borderRadius: 3, backgroundColor: shade(tint, 0.5) }} />
-      </View>
-      {bands.map((b, i) => (
-        <View
-          key={i}
-          style={{ width: b.w, height: b.h, backgroundColor: b.c, borderBottomLeftRadius: b.rBottom ?? 0, borderBottomRightRadius: b.rBottom ?? 0 }}
-        />
-      ))}
+      <CupArt tint={tint} scale={0.62} />
       {/* Ground shadow */}
-      <View style={{ width: 30, height: 4, borderRadius: 2, backgroundColor: "rgba(0,0,0,0.35)", marginTop: 3 }} />
+      <View style={{ width: 46, height: 5, borderRadius: 3, backgroundColor: "rgba(0,0,0,0.35)", marginTop: 1 }} />
     </View>
   );
 }
@@ -526,7 +522,7 @@ function ShopTab() {
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 28, paddingBottom: 56 }}>
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 4, color: C.warn, textTransform: "uppercase", marginBottom: 8 }}>
-        Cosmetics
+        Cups, powers & emotes
       </Text>
       <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 20 }}>
         Shop
@@ -555,6 +551,31 @@ function ShopTab() {
         </View>
       </Section>
 
+      <Section title="Super Cups">
+        <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 17, marginBottom: 14 }}>
+          One-shot powers. Yours to keep once bought — play one per game, on your
+          turn, at tables with Super Cups mode on.
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+          {SUPER_CUP_IDS.map((id) => {
+            const itemId = superCupItemId(id);
+            const cup = SUPER_CUPS[id];
+            return (
+              <View key={id} style={{ width: "48%", marginBottom: 14, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 16, alignItems: "center" }}>
+                <CupSwatch tint={SUPER_CUP_TINTS[id]} />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: C.fg }}>{cup.name}</Text>
+                <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.warn, textTransform: "uppercase", marginTop: 2 }}>{cup.title}</Text>
+                <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 16, textAlign: "center", marginTop: 6 }}>{cup.blurb}</Text>
+                <View style={{ flex: 1 }} />
+                {owned.has(itemId)
+                  ? <OwnedChip />
+                  : <BuyButton price={SUPER_CUP_PRICE} loading={busy === itemId} onPress={() => buy(itemId)} />}
+              </View>
+            );
+          })}
+        </View>
+      </Section>
+
       <Section title="Emotes">
         <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
           {SHOP_EMOTES.map((em) => {
@@ -573,9 +594,102 @@ function ShopTab() {
       </Section>
 
       <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgFaint, lineHeight: 18, textAlign: "center", marginTop: 8 }}>
-        Cosmetic only — cups and emotes never affect gameplay.
+        Cups and emotes are cosmetic. Super Cups only work at Super Cups tables.
       </Text>
     </ScrollView>
+  );
+}
+
+// ── Avatar picker ────────────────────────────────────────────────
+// Skull grid + tint row. Each tap saves straight to the profile — there's
+// nothing to type, so a Save button would only add a step.
+function AvatarPicker({ userId }: { userId: string }) {
+  const { profile, setProfile } = useStore();
+  const avatar = resolveAvatar(profile ?? { id: userId });
+  const color = avatarColor(avatar.tint);
+  const [error, setError] = useState<string | null>(null);
+  const { width } = useWindowDimensions();
+  // 5 columns inside the 24px-padded, 560px-max content column
+  const cell = Math.floor((Math.min(width, 560) - 48 - 4 * 8) / 5);
+
+  async function save(patch: { avatar_skull?: SkullId; avatar_tint?: AvatarTint }) {
+    setError(null);
+    const { data, error: err } = await supabase
+      .from("profiles")
+      .update(patch)
+      .eq("id", userId)
+      .select()
+      .single();
+    if (err || !data) { setError("Failed to save. Try again."); return; }
+    setProfile(data as Parameters<typeof setProfile>[0]);
+  }
+
+  return (
+    <View style={{ backgroundColor: C.surface, borderWidth: 1, borderColor: C.borderSoft, borderRadius: 10, padding: 12 }}>
+      {/* Preview at seat size */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 14 }}>
+        <View style={{
+          width: 54, height: 58, borderRadius: 12,
+          backgroundColor: C.card, borderWidth: 1.5, borderColor: C.edge,
+          alignItems: "center", justifyContent: "center",
+        }}>
+          <SkullAvatar skull={avatar.skull} size={46} color={color} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: C.fg, fontSize: 15, marginBottom: 2 }}>
+            {profile?.avatar_skull ? "Your skull" : "Pick a skull"}
+          </Text>
+          <Text style={{ color: C.fgFaint, fontSize: 12 }}>
+            Shown at your seat and next to your name.
+          </Text>
+        </View>
+      </View>
+
+      {/* Tints */}
+      <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
+        {AVATAR_TINT_IDS.map((t) => {
+          const active = t === avatar.tint;
+          return (
+            <TouchableOpacity
+              key={t}
+              onPress={() => save({ avatar_tint: t })}
+              accessibilityLabel={`${t} tint`}
+              style={{
+                width: 28, height: 28, borderRadius: 14,
+                backgroundColor: avatarColor(t),
+                borderWidth: 2, borderColor: active ? C.fg : C.border,
+                opacity: active ? 1 : 0.8,
+              }}
+            />
+          );
+        })}
+      </View>
+
+      {/* Skull grid */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {SKULL_IDS.map((id) => {
+          const active = id === avatar.skull;
+          return (
+            <TouchableOpacity
+              key={id}
+              onPress={() => save({ avatar_skull: id })}
+              style={{
+                width: cell, height: cell, borderRadius: 10,
+                backgroundColor: active ? "#0e2b2c" : C.surface2,
+                borderWidth: 1.5, borderColor: active ? C.accent : C.border,
+                alignItems: "center", justifyContent: "center",
+              }}
+            >
+              <SkullAvatar skull={id} size={cell - 14} color={active ? color : C.fgMuted} />
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {error && (
+        <Text style={{ fontFamily: MONO, fontSize: 11, color: C.danger, marginTop: 10 }}>{error}</Text>
+      )}
+    </View>
   );
 }
 
@@ -652,6 +766,14 @@ function SettingsTab() {
         </TouchableOpacity>
       </View>
 
+      {/* Avatar */}
+      <View style={{ marginBottom: 32 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 10 }}>
+          Avatar
+        </Text>
+        {user && <AvatarPicker userId={user.id} />}
+      </View>
+
       {/* Email (read-only) */}
       <View style={{ marginBottom: 40 }}>
         <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 10 }}>
@@ -725,37 +847,48 @@ export default function PlayScreen() {
     router.setParams({ tab: t === "play" ? undefined : t });
   }
 
-  const [loading,          setLoading]          = useState<"create" | "quick" | "join" | null>(null);
+  const [loading,          setLoading]          = useState<"create" | "quick" | "superQuick" | "join" | null>(null);
   const [homeError,        setHomeError]        = useState<string | null>(null);
   const [joinModalVisible, setJoinModalVisible] = useState(false);
+  const [modeModalVisible, setModeModalVisible] = useState(false);
   const [joinCode,         setJoinCode]         = useState("");
   const [joinError,        setJoinError]        = useState<string | null>(null);
+  // `disabled` only lands after a re-render, so a fast double tap can still
+  // fire twice (two rooms); this guard is synchronous
+  const busyRef = useRef(false);
 
   async function handleCreateGame() {
-    if (!user) return;
+    if (!user || busyRef.current) return;
+    busyRef.current = true;
     setHomeError(null);
     setLoading("create");
     const { roomId, error } = await createRoom(user.id, "private");
+    busyRef.current = false;
     setLoading(null);
     if (error || !roomId) { setHomeError(error ?? "Failed to create room"); return; }
     router.push(`/lobby/${roomId}` as never);
   }
 
-  async function handleQuickMatch() {
-    if (!user) return;
+  async function handleQuickMatch(type: "quickmatch" | "quickmatch_super") {
+    if (!user || busyRef.current) return;
+    busyRef.current = true;
     setHomeError(null);
-    setLoading("quick");
-    const { roomId, error } = await findOrJoinQuickMatch(user.id);
+    setLoading(type === "quickmatch" ? "quick" : "superQuick");
+    const { roomId, error } = await findOrJoinQuickMatch(user.id, type);
+    busyRef.current = false;
     setLoading(null);
+    setModeModalVisible(false);
     if (error || !roomId) { setHomeError(error ?? "Failed to find match"); return; }
     router.push(`/lobby/${roomId}` as never);
   }
 
   async function handleJoinByCode() {
-    if (!user || joinCode.length !== 6) return;
+    if (!user || joinCode.length !== 6 || busyRef.current) return;
+    busyRef.current = true;
     setJoinError(null);
     setLoading("join");
     const { roomId, error } = await joinByCode(joinCode, user.id);
+    busyRef.current = false;
     setLoading(null);
     if (error || !roomId) { setJoinError(error ?? "Room not found"); return; }
     setJoinModalVisible(false);
@@ -764,6 +897,8 @@ export default function PlayScreen() {
   }
 
   function closeJoinModal() {
+    // Mid-join the room is being joined anyway; closing would just hide it
+    if (busyRef.current) return;
     setJoinModalVisible(false);
     setJoinCode("");
     setJoinError(null);
@@ -790,6 +925,21 @@ export default function PlayScreen() {
             <Image source={require("../../assets/mia-logo.png")} style={{ width: 52, height: 29, resizeMode: "contain" }} />
           </View>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 16 }}>
+            {user && (() => {
+              const avatar = resolveAvatar(profile ?? { id: user.id });
+              return (
+                <TouchableOpacity
+                  onPress={() => selectTab("settings")}
+                  style={{
+                    width: 30, height: 30, borderRadius: 15,
+                    backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border,
+                    alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  <SkullAvatar skull={avatar.skull} size={22} color={avatarColor(avatar.tint)} />
+                </TouchableOpacity>
+              );
+            })()}
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.success }} />
             <Text style={{ fontSize: 13, color: C.fgMuted }}>
               {profile?.display_name ?? "player"}
@@ -825,41 +975,35 @@ export default function PlayScreen() {
                   <>
                     <Text style={{ fontSize: isWide ? 22 : 20, fontWeight: "700", color: C.onAccent }}>Create Game</Text>
                     <Text style={{ fontSize: 14, color: "rgba(255,255,255,0.7)", marginTop: 6 }}>
-                      Start a private room and share a code with friends
+                      Start a private room and share a code with friends. Unranked.
                     </Text>
                   </>
                 )}
               </TouchableOpacity>
 
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <TouchableOpacity
-                  onPress={handleQuickMatch}
-                  disabled={!!loading}
-                  style={{
-                    flex: 1, backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.secondary,
-                    borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
-                  }}
-                >
-                  {loading === "quick" ? <ActivityIndicator color={C.secondary} /> : (
-                    <>
-                      <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Quick Match</Text>
-                      <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Jump into a random open table</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => { setHomeError(null); setModeModalVisible(true); }}
+                disabled={!!loading}
+                style={{
+                  backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.secondary,
+                  borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
+                }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Quick Match</Text>
+                <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Random open table. Classic or Super Cups.</Text>
+              </TouchableOpacity>
 
-                <TouchableOpacity
-                  onPress={() => { setHomeError(null); setJoinModalVisible(true); }}
-                  disabled={!!loading}
-                  style={{
-                    flex: 1, backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.secondary,
-                    borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
-                  }}
-                >
-                  <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Join with Code</Text>
-                  <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Enter the 6-character room code</Text>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity
+                onPress={() => { setHomeError(null); setJoinModalVisible(true); }}
+                disabled={!!loading}
+                style={{
+                  marginTop: 12, backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.secondary,
+                  borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
+                }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Join with Code</Text>
+                <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Enter the 6-character room code</Text>
+              </TouchableOpacity>
 
             </View>
           </View>
@@ -871,6 +1015,63 @@ export default function PlayScreen() {
         {activeTab === "settings"    && <SettingsTab />}
 
       </SafeAreaView>
+
+      {/* ── Quick Match mode submenu ── */}
+      <Modal
+        visible={modeModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!loading) setModeModalVisible(false); }}
+      >
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, backgroundColor: "rgba(0,0,0,0.75)" }}>
+          <View style={{ width: "100%", maxWidth: 440, backgroundColor: C.surface, borderRadius: 20, padding: 28, borderWidth: 1, borderColor: C.border }}>
+            <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.secondary, textTransform: "uppercase", marginBottom: 10 }}>
+              Quick Match
+            </Text>
+            <Text style={{ fontSize: 22, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 6 }}>
+              Pick a mode
+            </Text>
+            <Text style={{ fontSize: 14, color: C.fgMuted, marginBottom: 22 }}>
+              Each mode has its own pool of open tables.
+            </Text>
+
+            {QUICK_MODES.map((m) => {
+              const busy = loading === m.loading;
+              return (
+                <TouchableOpacity
+                  key={m.type}
+                  onPress={() => handleQuickMatch(m.type)}
+                  disabled={!!loading}
+                  style={{
+                    backgroundColor: C.surface2, borderWidth: 1.5, borderColor: m.color,
+                    borderRadius: 12, padding: 16, marginBottom: 10, opacity: loading && !busy ? 0.5 : 1,
+                  }}
+                >
+                  {busy ? <ActivityIndicator color={m.color} /> : (
+                    <>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                        <Text style={{ fontSize: 16, fontWeight: "600", color: C.fg }}>{m.label}</Text>
+                        <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: m.color, textTransform: "uppercase" }}>
+                          {m.ranked ? "Ranked" : "Unranked"}
+                        </Text>
+                      </View>
+                      <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 16 }}>{m.blurb}</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              onPress={() => setModeModalVisible(false)}
+              disabled={!!loading}
+              style={{ marginTop: 6, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingVertical: 13, alignItems: "center" }}
+            >
+              <Text style={{ color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* ── Join modal ── */}
       <Modal visible={joinModalVisible} transparent animationType="fade" onRequestClose={closeJoinModal}>
@@ -913,6 +1114,7 @@ export default function PlayScreen() {
             <View style={{ flexDirection: "row", gap: 10 }}>
               <TouchableOpacity
                 onPress={closeJoinModal}
+                disabled={loading === "join"}
                 style={{ flex: 1, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingVertical: 13, alignItems: "center" }}
               >
                 <Text style={{ color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>

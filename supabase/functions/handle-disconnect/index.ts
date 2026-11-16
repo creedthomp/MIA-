@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { nextSeat, startRound } from "../_shared/turns.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -33,15 +34,17 @@ Deno.serve(async (req: Request) => {
       throw new Error("Missing required fields: roomId, disconnectedUserId");
     }
 
-    // Validate caller is the room host
+    // The host reports dropped players; anyone can report themselves leaving
     const { data: room, error: roomError } = await supabaseAdmin
       .from("rooms")
-      .select("host_id, status")
+      .select("host_id, status, turn_direction")
       .eq("id", roomId)
       .single();
 
     if (roomError || !room) throw new Error("Room not found");
-    if (room.host_id !== user.id) throw new Error("Only the host can report disconnections");
+    if (room.host_id !== user.id && disconnectedUserId !== user.id) {
+      throw new Error("Only the host can report disconnections");
+    }
     if (room.status !== "active") throw new Error("Game is not active");
 
     // Idempotent: check if player is already inactive
@@ -80,6 +83,7 @@ Deno.serve(async (req: Request) => {
       .eq("is_active", true);
 
     let winnerUserId: string | null = null;
+    let nextStarterUserId: string | null = null;
     if (activePlayers && activePlayers.length === 1) {
       winnerUserId = activePlayers[0].user_id;
 
@@ -94,10 +98,14 @@ Deno.serve(async (req: Request) => {
         type: "game_over",
         payload: { winnerUserId },
       });
+    } else {
+      // The round restarts with the seat after the player who left
+      nextStarterUserId = await nextSeat(supabaseAdmin, roomId, disconnectedUserId, room.turn_direction);
+      if (nextStarterUserId) await startRound(supabaseAdmin, roomId, nextStarterUserId);
     }
 
     return new Response(
-      JSON.stringify({ success: true, winnerUserId }),
+      JSON.stringify({ success: true, winnerUserId, nextStarterUserId }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err: unknown) {

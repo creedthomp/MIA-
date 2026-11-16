@@ -58,7 +58,7 @@ export async function signInWithGoogle(): Promise<{ error: string | null }> {
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, display_name, created_at")
+    .select("id, display_name, created_at, avatar_skull, avatar_tint")
     .eq("id", userId)
     .single();
 
