@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as WebBrowser from "expo-web-browser";
 import { supabase } from "./supabase";
+import { invokeFunction } from "./functions";
 
 // `entitlements` lands in types/supabase.ts after the migration is pushed and
 // `bun run types` is run. Until then, use an untyped view of the client for it.
@@ -14,12 +15,10 @@ const db = supabase as unknown as SupabaseClient;
 export async function startCheckout(itemId: string): Promise<{ error: string | null }> {
   const origin = Platform.OS === "web" ? window.location.origin : "";
 
-  const { data, error } = await supabase.functions.invoke("create-checkout", {
-    body: { itemId, origin },
-  });
+  const { data, error } = await invokeFunction("create-checkout", { itemId, origin });
 
-  if (error || !data?.url) {
-    return { error: data?.error ?? error?.message ?? "Could not start checkout" };
+  if (error || typeof data?.url !== "string") {
+    return { error: data?.error ?? "Could not start checkout" };
   }
 
   if (Platform.OS === "web") {
@@ -35,4 +34,10 @@ export async function fetchEntitlements(): Promise<Set<string>> {
   const { data, error } = await db.from("entitlements").select("item_id");
   if (error || !data) return new Set();
   return new Set((data as { item_id: string }[]).map((row) => row.item_id));
+}
+
+// True while the free Super Cups promo is running (migration 20240020)
+export async function hasFreeSuperCups(): Promise<boolean> {
+  const { data } = await db.from("entitlements").select("item_id").eq("source", "promo").limit(1);
+  return !!data?.length;
 }

@@ -17,7 +17,7 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { useStore } from "@/services/store";
 import { supabase } from "@/services/supabase";
 import { createRoom, joinByCode, findOrJoinQuickMatch } from "@/services/roomService";
-import { startCheckout, fetchEntitlements } from "@/services/purchases";
+import { startCheckout, fetchEntitlements, hasFreeSuperCups } from "@/services/purchases";
 import { fetchGlobalLeaderboard, fetchMyStats, fetchFriendsLeaderboard, fetchGlobalRank, type LeaderRow, type MyStats } from "@/services/leaderboard";
 import { getOrCreateFriendCode, addFriendByCode, fetchIncomingRequests, acceptRequest, removeFriendship, type FriendRequest } from "@/services/friends";
 import { getTier } from "@/utils/ranking";
@@ -504,9 +504,11 @@ function ShopTab() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [owned, setOwned] = useState<Set<string>>(new Set());
+  const [freeCups, setFreeCups] = useState(false);
 
   useEffect(() => {
     fetchEntitlements().then(setOwned);
+    hasFreeSuperCups().then(setFreeCups);
   }, []);
 
   async function buy(itemId: string) {
@@ -556,6 +558,11 @@ function ShopTab() {
           One-shot powers. Yours to keep once bought — play one per game, on your
           turn, at tables with Super Cups mode on.
         </Text>
+        {freeCups && (
+          <Text style={{ fontFamily: MONO, fontSize: 11, color: C.success, lineHeight: 17, marginBottom: 14 }}>
+            Free for now — all six are yours to try.
+          </Text>
+        )}
         <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
           {SUPER_CUP_IDS.map((id) => {
             const itemId = superCupItemId(id);

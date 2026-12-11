@@ -7,6 +7,18 @@ let activeChannel: RealtimeChannel | null = null;
 // Grace-period timers keyed by userId — cleared on rejoin or channel teardown
 const leaveTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
+// How long a dropped player has to come back before they're out. Long enough
+// to ride out a locked phone or an app switch; turn timeouts cover their
+// turns meanwhile.
+const LEAVE_GRACE_MS = 120_000;
+
+// A reconnect joins on a new socket before the old one's leave arrives, so a
+// leave event alone doesn't mean the player is gone — check who's here now.
+function isPresent(userId: string): boolean {
+  const state = activeChannel?.presenceState<{ userId?: string }>() ?? {};
+  return Object.values(state).some((metas) => metas.some((m) => m.userId === userId));
+}
+
 interface PresenceOptions {
   myUserId: string;
   isHost: boolean;
@@ -45,11 +57,11 @@ export function subscribeToGame(
           for (const p of leftPresences as Array<{ userId?: string }>) {
             const userId = p.userId;
             if (!userId || userId === presenceOptions.myUserId) continue;
-            if (leaveTimers[userId]) continue; // grace period already running
+            if (leaveTimers[userId] || isPresent(userId)) continue;
             leaveTimers[userId] = setTimeout(() => {
               delete leaveTimers[userId];
-              presenceOptions.onPlayerLeft(userId);
-            }, 10_000);
+              if (!isPresent(userId)) presenceOptions.onPlayerLeft(userId);
+            }, LEAVE_GRACE_MS);
           }
         })
         .on("presence", { event: "join" }, ({ newPresences }) => {

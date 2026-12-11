@@ -39,7 +39,8 @@ function AuthGuard() {
 
   useEffect(() => {
     if (isAuthLoading) return;
-    const inAuth    = segments[0] === "(auth)";
+    // Reset-password signs the player in first, then asks for the new password
+    const inAuth    = segments[0] === "(auth)" && segments[1] !== "reset-password";
     const onLanding = segments[0] === "(tabs)" && !segments[1];
     const onHub     = segments[0] === "(tabs)" && segments[1] === "play";
     const onLobby   = segments[0] === "lobby";

@@ -9,7 +9,7 @@ import { SkullAvatar } from "@/components/SkullAvatar";
 import { TableLookPicker } from "@/components/TableLookPicker";
 import { GameModePicker } from "@/components/GameModePicker";
 import { resolveAvatar, type Avatar } from "@/utils/avatar";
-import { isQuickMatch, isRanked } from "@/utils/roomType";
+import { isQuickMatch, isRanked, QUICKMATCH_SECONDS } from "@/utils/roomType";
 import { resolveTableLook, type TableLook } from "@/utils/tableLook";
 
 import { COLORS, FONT, avatarColor } from "@/theme";
@@ -37,8 +37,10 @@ type LobbyPlayer = {
   avatar: Avatar;
 };
 
-const QUICKMATCH_SECONDS = 120;
 const MIN_PLAYERS = 2;
+// Realtime can miss a change (a phone's socket drops while it waits here), so
+// the lobby also re-reads itself on this interval
+const LOBBY_POLL_MS = 4000;
 
 function formatTime(s: number): string {
   const m = Math.floor(s / 60);
@@ -54,15 +56,22 @@ export default function LobbyScreen() {
   const [players, setPlayers] = useState<LobbyPlayer[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const startingRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   const loadPlayers = useCallback(async () => {
     if (!roomId) return;
+    // Loads overlap (every join fires one); only the newest may set the list,
+    // or a slow, older read can roll the lobby back to fewer players
+    const seq = ++loadSeqRef.current;
     const { data: rp } = await supabase
       .from("room_players").select("id, user_id").eq("room_id", roomId);
+    if (seq !== loadSeqRef.current) return;
     if (!rp?.length) { setPlayers([]); return; }
     const { data: profiles } = await supabase
       .from("profiles").select("id, display_name, avatar_skull, avatar_tint").in("id", rp.map((p) => p.user_id));
+    if (seq !== loadSeqRef.current) return;
     setPlayers(rp.map((p) => {
       const profile = profiles?.find((pr) => pr.id === p.user_id);
       return {
@@ -78,16 +87,28 @@ export default function LobbyScreen() {
     if (startingRef.current || !roomId) return;
     startingRef.current = true;
     setStarting(true);
+    setStartError(null);
     const { error } = await startGame(roomId);
-    // Let the host (or the countdown) try again
-    if (error) { startingRef.current = false; setStarting(false); }
-  }, [roomId]);
+    // Let the host (or the countdown) try again, against a fresh player list
+    if (error) {
+      startingRef.current = false;
+      setStarting(false);
+      setStartError(error);
+      loadPlayers();
+    }
+  }, [roomId, loadPlayers]);
+
+  // After a web refresh there's no history to go back to
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/play" as never);
+  }
 
   useEffect(() => {
     if (!roomId) return;
     async function init() {
       const { data: roomData } = await supabase.from("rooms").select("*").eq("id", roomId).single();
-      if (!roomData) { router.back(); return; }
+      if (!roomData) { goBack(); return; }
       if (roomData.status === "active") { router.replace(`/game/${roomId}` as never); return; }
       setRoom(roomData as Room);
       await loadPlayers();
@@ -104,17 +125,22 @@ export default function LobbyScreen() {
         setRoom(updated);
         if (updated.status === "active") router.replace(`/game/${roomId}` as never);
       })
-      .subscribe(async (status) => {
-        if (status !== "SUBSCRIBED") return;
+      .subscribe((status) => {
         // The room may have started (or players joined) before the channel
         // was live — catch up so no one is left waiting in a started lobby
-        loadPlayers();
-        const { data } = await supabase.from("rooms").select("*").eq("id", roomId).single();
-        if (!data) return;
-        setRoom(data as Room);
-        if (data.status === "active") router.replace(`/game/${roomId}` as never);
+        if (status === "SUBSCRIBED") refresh();
       });
-    return () => { supabase.removeChannel(channel); };
+
+    async function refresh() {
+      loadPlayers();
+      const { data } = await supabase.from("rooms").select("*").eq("id", roomId).single();
+      if (!data) return;
+      setRoom(data as Room);
+      if (data.status === "active") router.replace(`/game/${roomId}` as never);
+    }
+    const poll = setInterval(refresh, LOBBY_POLL_MS);
+
+    return () => { clearInterval(poll); supabase.removeChannel(channel); };
   }, [roomId, loadPlayers]);
 
   useEffect(() => {
@@ -180,7 +206,7 @@ export default function LobbyScreen() {
             onPress={() => {
               // Free the seat so a quick match doesn't start with a ghost
               if (roomId && user) leaveLobby(roomId, user.id);
-              router.back();
+              goBack();
             }}
             accessibilityLabel="Leave lobby"
             style={{ padding: 6, marginRight: 10 }}
@@ -317,6 +343,11 @@ export default function LobbyScreen() {
 
         {/* ── Bottom action ── */}
         <View style={{ paddingHorizontal: 20, paddingBottom: 32, paddingTop: 16 }}>
+          {startError && (
+            <Text style={{ fontFamily: MONO, fontSize: 12, color: C.danger, textAlign: "center", marginBottom: 10 }}>
+              {startError}
+            </Text>
+          )}
           {room.type === "private" && isHost && (
             <TouchableOpacity
               onPress={handleStart}

@@ -15,7 +15,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, withDelay, Easing } from "react-native-reanimated";
 import { supabase } from "@/services/supabase";
-import { signInWithGoogle } from "@/services/authService";
+import { GOOGLE_AUTH_ENABLED, signInWithGoogle } from "@/services/authService";
 
 import { COLORS, FONT } from "@/theme";
 
@@ -27,6 +27,9 @@ function friendlyError(msg: string): string {
   if (m.includes("invalid login credentials")) return "Incorrect email or password.";
   if (m.includes("email not confirmed"))       return "Please confirm your email before signing in.";
   if (m.includes("too many requests"))         return "Too many attempts. Wait a moment and try again.";
+  if (m.includes("security purposes") || m.includes("rate limit")) {
+    return "A link was just sent — check your inbox, or wait a minute and try again.";
+  }
   return msg;
 }
 
@@ -139,6 +142,16 @@ function LoginForm({ compact }: { compact?: boolean }) {
   const [loading,  setLoading]  = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error,    setError]    = useState<string | null>(null);
+  const [notice,   setNotice]   = useState<string | null>(null);
+
+  async function handleForgot() {
+    if (!email) { setError("Enter your email above, then tap Forgot password."); return; }
+    setError(null);
+    // The email links to /reset-password (supabase/templates/recovery.html)
+    const { error: e } = await supabase.auth.resetPasswordForEmail(email);
+    if (e) { setError(friendlyError(e.message)); return; }
+    setNotice("If that email has an account, a reset link is on its way.");
+  }
 
   async function handleGoogle() {
     setError(null);
@@ -194,12 +207,21 @@ function LoginForm({ compact }: { compact?: boolean }) {
             secureTextEntry
             value={password}
             onChangeText={(t) => { setPassword(t); setError(null); }}
+            onSubmitEditing={handleLogin}
           />
         </View>
       </View>
 
+      <TouchableOpacity onPress={handleForgot} style={{ alignSelf: "flex-end", marginTop: 10 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 12, color: C.accent }}>Forgot password?</Text>
+      </TouchableOpacity>
+
       {error && (
         <Text style={{ fontFamily: MONO, fontSize: 12, color: C.danger, marginTop: 10, marginBottom: 4 }}>{error}</Text>
+      )}
+
+      {notice && !error && (
+        <Text style={{ fontFamily: MONO, fontSize: 12, color: C.success, marginTop: 10, marginBottom: 4 }}>{notice}</Text>
       )}
 
       <TouchableOpacity
@@ -212,30 +234,34 @@ function LoginForm({ compact }: { compact?: boolean }) {
         )}
       </TouchableOpacity>
 
-      {/* Divider */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 }}>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
-        <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase" }}>or</Text>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
-      </View>
+      {GOOGLE_AUTH_ENABLED && (
+        <>
+          {/* Divider */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 }}>
+            <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
+            <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase" }}>or</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
+          </View>
 
-      {/* Google */}
-      <TouchableOpacity
-        onPress={handleGoogle}
-        disabled={googleLoading || loading}
-        style={{
-          flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10,
-          backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.secondary,
-          borderRadius: 10, paddingVertical: 13, opacity: googleLoading ? 0.7 : 1,
-        }}
-      >
-        {googleLoading ? <ActivityIndicator color={C.secondary} /> : (
-          <>
-            <Ionicons name="logo-google" size={17} color={C.secondary} />
-            <Text style={{ color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
-          </>
-        )}
-      </TouchableOpacity>
+          {/* Google */}
+          <TouchableOpacity
+            onPress={handleGoogle}
+            disabled={googleLoading || loading}
+            style={{
+              flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10,
+              backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.secondary,
+              borderRadius: 10, paddingVertical: 13, opacity: googleLoading ? 0.7 : 1,
+            }}
+          >
+            {googleLoading ? <ActivityIndicator color={C.secondary} /> : (
+              <>
+                <Ionicons name="logo-google" size={17} color={C.secondary} />
+                <Text style={{ color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </>
+      )}
 
       <TouchableOpacity
         onPress={() => router.replace("/(auth)/signup" as never)}

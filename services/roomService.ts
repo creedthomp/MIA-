@@ -1,6 +1,6 @@
 import { supabase } from "@/services/supabase";
 import { generateRoomCode } from "@/utils/roomCode";
-import { isQuickMatch, type RoomType } from "@/utils/roomType";
+import { isQuickMatch, QUICKMATCH_SECONDS, type RoomType } from "@/utils/roomType";
 import { DEFAULT_TABLE_LOOK, randomTableLook, type TableLook } from "@/utils/tableLook";
 
 export async function createRoom(
@@ -101,6 +101,7 @@ export async function findOrJoinQuickMatch(
     .select("id, max_players")
     .eq("type", type)
     .eq("status", "lobby")
+    .gte("created_at", new Date(Date.now() - QUICKMATCH_SECONDS * 1000).toISOString())
     .order("created_at", { ascending: true })
     .limit(5);
 

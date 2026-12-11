@@ -8,11 +8,13 @@ import {
   SafeAreaView,
   Platform,
   BackHandler,
+  AppState,
   useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "@/services/supabase";
+import { invokeFunction } from "@/services/functions";
 import { useStore } from "@/services/store";
 import { roundPlayerOrder } from "@/services/store/gameSlice";
 import { subscribeToGame, unsubscribeFromGame, broadcastGameEvent } from "@/services/gameChannel";
@@ -61,6 +63,8 @@ const CLOCK_WARN_SECONDS = 10;
 // the turn from the server: the player who should broadcast it may have dropped
 const ROUND_STALL_MS = 5000;
 const CHALLENGE_STALL_MS = 8000;
+// A timeout report that never reached the server is tried again after this
+const TIMEOUT_RETRY_MS = 3000;
 
 // Edge function response shape (superset of the broadcast payload)
 interface ChallengeResult {
@@ -74,6 +78,18 @@ interface ChallengeResult {
   declared: Declaration;
   winnerUserId: string | null;
   nextStarterUserId: string | null;
+}
+
+// handle-disconnect / turn-timeout response shapes
+interface ExitResult {
+  winnerUserId: string | null;
+  nextStarterUserId: string | null;
+}
+
+interface TimeoutResult extends ExitResult {
+  timedOutUserId: string;
+  newLives: number;
+  isEliminated: boolean;
 }
 
 export default function GameScreen() {
@@ -145,6 +161,7 @@ export default function GameScreen() {
   // Turn clock: the turn already reported as overdue, and a pending retry
   const timeoutReportedRef = useRef<number | null>(null);
   const timeoutRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasOfflineRef = useRef(false);
   // Who opens the next round — from resolve-challenge, used by the challenger
   const nextStarterRef = useRef<string | null>(null);
 
@@ -180,7 +197,7 @@ export default function GameScreen() {
         .eq("id", roomId)
         .single();
 
-      if (!room) { router.back(); return; }
+      if (!room) { goBack(); return; }
       setTableLookState(resolveTableLook(room));
       const isHost = room.host_id === userId;
       isRankedRef.current = isRanked(room.type);
@@ -191,7 +208,7 @@ export default function GameScreen() {
         .select("user_id, lives, turn_order, is_active")
         .eq("room_id", roomId);
 
-      if (!rp?.length) { router.back(); return; }
+      if (!rp?.length) { goBack(); return; }
 
       const { data: profiles } = await supabase
         .from("profiles")
@@ -218,7 +235,12 @@ export default function GameScreen() {
       await subscribeToGame(
         roomId,
         (event) => { applyBroadcastEvent(event, userId); },
-        (isConnected) => { setConnected(isConnected); },
+        (isConnected) => {
+          setConnected(isConnected);
+          // Broadcasts sent while we were offline are gone — catch up
+          if (isConnected && wasOfflineRef.current) resyncFromServer();
+          wasOfflineRef.current = !isConnected;
+        },
         { myUserId: userId, isHost, onPlayerLeft: reportLeft },
       );
 
@@ -332,7 +354,7 @@ export default function GameScreen() {
         // atomically claims the room so it runs exactly once.
         if (isRankedRef.current && !finalizedRef.current) {
           finalizedRef.current = true;
-          supabase.functions.invoke("finalize-ranked-match", { body: { roomId } });
+          invokeFunction("finalize-ranked-match", { roomId });
         }
         break;
       }
@@ -395,6 +417,15 @@ export default function GameScreen() {
     const id = setTimeout(() => { resyncFromServer(); }, ms);
     return () => clearTimeout(id);
   }, [phase, revealData]);
+
+  // Back from a locked phone or another app/tab: the game may have moved on
+  useEffect(() => {
+    if (loading) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") resyncFromServer();
+    });
+    return () => sub.remove();
+  }, [loading]);
 
   // Android hardware back gets the same leave prompt as the back arrow
   useEffect(() => {
@@ -482,8 +513,13 @@ export default function GameScreen() {
 
   async function reportTimeout() {
     if (!roomId) return;
-    const { data, error } = await supabase.functions.invoke("turn-timeout", { body: { roomId } });
-    if (error || !data || data.error || data.alreadyHandled) {
+    const { data, error } = await invokeFunction("turn-timeout", { roomId });
+    if (error) {
+      // Didn't reach the server — let the overdue check report it again
+      timeoutRetryRef.current = setTimeout(() => { timeoutReportedRef.current = null; }, TIMEOUT_RETRY_MS);
+      return;
+    }
+    if (!data || data.error || data.alreadyHandled) {
       // Someone else handled it (or the game moved on). If their broadcasts
       // never show up (a new turn clears this timer), read the server's state.
       timeoutRetryRef.current = setTimeout(() => { resyncFromServer(); }, ROUND_STALL_MS);
@@ -496,21 +532,21 @@ export default function GameScreen() {
       return;
     }
 
-    const timedOutUserId = data.timedOutUserId as string;
+    const { timedOutUserId, newLives, isEliminated, winnerUserId, nextStarterUserId } = data as unknown as TimeoutResult;
     await broadcastGameEvent({ type: "TURN_TIMED_OUT", payload: { userId: timedOutUserId } });
     await broadcastGameEvent({
       type: "LIFE_LOST",
-      payload: { userId: timedOutUserId, newLives: data.newLives, isEliminated: data.isEliminated },
+      payload: { userId: timedOutUserId, newLives, isEliminated },
     });
-    await finishRoundAfterExit(data.winnerUserId, data.nextStarterUserId);
+    await finishRoundAfterExit(winnerUserId, nextStarterUserId);
   }
 
   // A player is out of the game for leaving: the host reports dropped players
   // (presence), and a player walking out reports themselves.
   async function reportLeft(leftUserId: string) {
     if (!roomId) return;
-    const { data, error } = await supabase.functions.invoke("handle-disconnect", {
-      body: { roomId, disconnectedUserId: leftUserId },
+    const { data, error } = await invokeFunction("handle-disconnect", {
+      roomId, disconnectedUserId: leftUserId,
     });
     if (error || !data || data.error || data.alreadyInactive) return;
 
@@ -519,7 +555,8 @@ export default function GameScreen() {
       type: "LIFE_LOST",
       payload: { userId: leftUserId, newLives: 0, isEliminated: true },
     });
-    await finishRoundAfterExit(data.winnerUserId, data.nextStarterUserId);
+    const { winnerUserId, nextStarterUserId } = data as unknown as ExitResult;
+    await finishRoundAfterExit(winnerUserId, nextStarterUserId);
   }
 
   // After a timeout or a leave: end the game, or open the next round
@@ -533,7 +570,13 @@ export default function GameScreen() {
 
   function handleBack() {
     if (amIActive && phase !== "game_over") setLeaveConfirm(true);
-    else router.back();
+    else goBack();
+  }
+
+  // After a web refresh there's no history to go back to
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/play" as never);
   }
 
   async function leaveGame() {
@@ -542,7 +585,7 @@ export default function GameScreen() {
     await reportLeft(user.id);
     setLeaving(false);
     setLeaveConfirm(false);
-    router.back();
+    goBack();
   }
 
   // ---------- Actions ----------
@@ -553,7 +596,7 @@ export default function GameScreen() {
   }
 
   async function rollDice(): Promise<Roll | null> {
-    const { data, error } = await supabase.functions.invoke("roll-dice", { body: { roomId } });
+    const { data, error } = await invokeFunction("roll-dice", { roomId });
     if (error || !data || data.error) {
       setActionError(data?.error ?? "Roll failed. Try again.");
       return null;
@@ -589,18 +632,25 @@ export default function GameScreen() {
     if (!roomId || !user) return null;
     setCupBusy(cupId);
     setActionError(null);
-    const { data, error } = await supabase.functions.invoke("use-super-cup", {
-      body: { roomId, cupId },
-    });
+    const { data, error } = await invokeFunction("use-super-cup", { roomId, cupId });
     setCupBusy(null);
 
     if (error || !data || data.error) {
       setActionError(data?.error ?? "Couldn't play that cup. Try again.");
+      noteCupAlreadyPlayed(cupId, data?.error);
       return null;
     }
 
     await markCupPlayed(cupId);
     return { roll: (data.roll as Roll | null) ?? null };
+  }
+
+  // The tray forgets a spent cup on reload; the server remembers. When it
+  // says so, dim the tray so the player isn't offered cups they can't play.
+  function noteCupAlreadyPlayed(cupId: SuperCupId, serverError: string | undefined) {
+    if (serverError?.includes("already played your Super Cup")) {
+      setPlayedCup({ id: cupId, state: "used" });
+    }
   }
 
   async function markCupPlayed(cupId: SuperCupId) {
@@ -668,14 +718,15 @@ export default function GameScreen() {
     // Blue / Purple are played as part of the call
     const cupId: SuperCupId | undefined = isPassing ? "blue" : reverseOn ? "purple" : undefined;
     if (cupId) setCupBusy(cupId);
-    const { data, error } = await supabase.functions.invoke("declare-roll", {
-      body: { roomId, declaration, cupId, nextUserId: isPassing ? passTarget : undefined },
+    const { data, error } = await invokeFunction("declare-roll", {
+      roomId, declaration, cupId, nextUserId: isPassing ? passTarget : undefined,
     });
     setCupBusy(null);
 
     if (error || !data || data.error) {
       actionBusyRef.current = false;
       setActionError(data?.error ?? "Call failed. Try again.");
+      if (cupId) noteCupAlreadyPlayed(cupId, data?.error);
       return;
     }
 
@@ -706,9 +757,7 @@ export default function GameScreen() {
     });
 
     // The server reads the call and caller from its own turn state
-    const { data, error } = await supabase.functions.invoke("resolve-challenge", {
-      body: { roomId },
-    });
+    const { data, error } = await invokeFunction("resolve-challenge", { roomId });
 
     actionBusyRef.current = false;
 
@@ -719,7 +768,7 @@ export default function GameScreen() {
       return;
     }
 
-    const result = data as ChallengeResult;
+    const result = data as unknown as ChallengeResult;
     nextStarterRef.current = result.nextStarterUserId;
 
     // Broadcast the resolution — echoes back to this client too, which is what
@@ -883,7 +932,7 @@ export default function GameScreen() {
 
             <TouchableOpacity
               style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 40, alignSelf: "stretch", alignItems: "center" }}
-              onPress={() => router.back()}
+              onPress={goBack}
             >
               <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Back to Lobby</Text>
             </TouchableOpacity>

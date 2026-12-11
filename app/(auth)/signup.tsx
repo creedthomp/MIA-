@@ -15,7 +15,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, withDelay, Easing } from "react-native-reanimated";
 import { supabase } from "@/services/supabase";
-import { signInWithGoogle } from "@/services/authService";
+import { GOOGLE_AUTH_ENABLED, signInWithGoogle } from "@/services/authService";
 
 import { COLORS, FONT } from "@/theme";
 
@@ -230,30 +230,34 @@ function SignupForm({ compact }: { compact?: boolean }) {
         )}
       </TouchableOpacity>
 
-      {/* Divider */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 }}>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
-        <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase" }}>or</Text>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
-      </View>
+      {GOOGLE_AUTH_ENABLED && (
+        <>
+          {/* Divider */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 18 }}>
+            <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
+            <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase" }}>or</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: C.borderSoft }} />
+          </View>
 
-      {/* Google */}
-      <TouchableOpacity
-        onPress={handleGoogle}
-        disabled={googleLoading || loading}
-        style={{
-          flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10,
-          backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.secondary,
-          borderRadius: 10, paddingVertical: 13, opacity: googleLoading ? 0.7 : 1,
-        }}
-      >
-        {googleLoading ? <ActivityIndicator color={C.secondary} /> : (
-          <>
-            <Ionicons name="logo-google" size={17} color={C.secondary} />
-            <Text style={{ color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
-          </>
-        )}
-      </TouchableOpacity>
+          {/* Google */}
+          <TouchableOpacity
+            onPress={handleGoogle}
+            disabled={googleLoading || loading}
+            style={{
+              flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10,
+              backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.secondary,
+              borderRadius: 10, paddingVertical: 13, opacity: googleLoading ? 0.7 : 1,
+            }}
+          >
+            {googleLoading ? <ActivityIndicator color={C.secondary} /> : (
+              <>
+                <Ionicons name="logo-google" size={17} color={C.secondary} />
+                <Text style={{ color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </>
+      )}
 
       <TouchableOpacity
         onPress={() => router.replace("/(auth)/login" as never)}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <body style="margin:0;padding:0;background:#1b1a1a;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#1b1a1a;padding:40px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#211f1f;border:1px solid #333030;border-radius:16px;padding:36px 32px;font-family:Helvetica,Arial,sans-serif;">
+            <tr>
+              <td style="font-size:11px;letter-spacing:4px;text-transform:uppercase;color:#1db6bb;padding-bottom:12px;">The dice bluffing game</td>
+            </tr>
+            <tr>
+              <td style="font-size:26px;font-weight:700;color:#f5f2ee;padding-bottom:12px;">You're almost at the table.</td>
+            </tr>
+            <tr>
+              <td style="font-size:15px;line-height:22px;color:#a8a3a0;padding-bottom:28px;">Tap the button to confirm your email and start playing MiA!</td>
+            </tr>
+            <tr>
+              <td style="padding-bottom:28px;">
+                <a href="{{ .SiteURL }}/confirm?token_hash={{ .TokenHash }}&type=email" style="display:inline-block;background:#1db6bb;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;border-radius:10px;padding:14px 28px;">Confirm email</a>
+              </td>
+            </tr>
+            <tr>
+              <td style="font-size:12px;line-height:18px;color:#726d6a;">If you didn't sign up for MiA!, you can ignore this email.</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

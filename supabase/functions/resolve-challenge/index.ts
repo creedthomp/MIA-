@@ -65,10 +65,14 @@ Deno.serve(async (req: Request) => {
 
     const loserUserId = wasHonest ? user.id : previousUserId;
 
-    // Settle the call before touching lives: the player after the loser opens
-    // the next round, and only the first of a double-tap (or a challenge
-    // racing a timeout or a leave) lands, so no one takes two strikes.
-    const nextUserId = await nextSeat(supabaseAdmin, roomId, loserUserId, room.turn_direction);
+    // Settle the call before touching lives: a caught bluff hands the cup to
+    // the challenger, a wrong challenge passes it on from the challenger
+    // (notes.md). After a Blue Cup hand-off the challenger needn't sit next to
+    // the bluffer, so name them directly. Only the first of a double-tap (or a
+    // challenge racing a timeout or a leave) lands — no one takes two strikes.
+    const nextUserId = wasHonest
+      ? await nextSeat(supabaseAdmin, roomId, user.id, room.turn_direction)
+      : user.id;
     if (!nextUserId) throw new Error("No one to pass the cup to");
     if (!(await claimRound(supabaseAdmin, roomId, room, nextUserId, REVEAL_MS))) {
       throw new Error("This call has already been settled");

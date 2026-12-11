@@ -8,6 +8,10 @@ import type { Profile } from "@/types/auth";
 // Completes any pending browser auth session (no-op on native)
 WebBrowser.maybeCompleteAuthSession();
 
+// Google sign-in needs a provider configured in Supabase; until then the
+// buttons stay hidden. Set EXPO_PUBLIC_GOOGLE_AUTH=on where it's configured.
+export const GOOGLE_AUTH_ENABLED = process.env.EXPO_PUBLIC_GOOGLE_AUTH === "on";
+
 async function createSessionFromUrl(url: string): Promise<string | null> {
   const { params, errorCode } = QueryParams.getQueryParams(url);
   if (errorCode) return errorCode;

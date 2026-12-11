@@ -5,6 +5,10 @@
 //   quickmatch_super  random table, Super Cups on. Unranked.
 export type RoomType = "private" | "quickmatch" | "quickmatch_super";
 
+// A quick-match lobby auto-starts this long after it opens; older open
+// lobbies are abandoned and must not be matched into
+export const QUICKMATCH_SECONDS = 120;
+
 export function isQuickMatch(type: string): boolean {
   return type === "quickmatch" || type === "quickmatch_super";
 }

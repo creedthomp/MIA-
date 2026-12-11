@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
-import { nextSeat, startRound } from "../_shared/turns.ts";
+import { claimRound, currentTurn, nextSeat, TURN_COLUMNS, type TurnRoom } from "../_shared/turns.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -35,17 +35,21 @@ Deno.serve(async (req: Request) => {
     }
 
     // The host reports dropped players; anyone can report themselves leaving
-    const { data: room, error: roomError } = await supabaseAdmin
+    const { data: roomRow, error: roomError } = await supabaseAdmin
       .from("rooms")
-      .select("host_id, status, turn_direction")
+      .select(`host_id, ${TURN_COLUMNS}`)
       .eq("id", roomId)
       .single();
 
-    if (roomError || !room) throw new Error("Room not found");
+    if (roomError || !roomRow) throw new Error("Room not found");
+    const room = roomRow as TurnRoom & { host_id: string };
     if (room.host_id !== user.id && disconnectedUserId !== user.id) {
       throw new Error("Only the host can report disconnections");
     }
     if (room.status !== "active") throw new Error("Game is not active");
+
+    // Read before the leaver's seat goes inactive (it may be the opener's)
+    const turnHolder = await currentTurn(supabaseAdmin, roomId, room);
 
     // Idempotent: check if player is already inactive
     const { data: playerRow } = await supabaseAdmin
@@ -98,10 +102,15 @@ Deno.serve(async (req: Request) => {
         type: "game_over",
         payload: { winnerUserId },
       });
-    } else {
-      // The round restarts with the seat after the player who left
-      nextStarterUserId = await nextSeat(supabaseAdmin, roomId, disconnectedUserId, room.turn_direction);
-      if (nextStarterUserId) await startRound(supabaseAdmin, roomId, nextStarterUserId);
+    } else if (disconnectedUserId === turnHolder || disconnectedUserId === room.previous_turn_user_id) {
+      // The leaver held the cup or made the standing call: the round restarts
+      // with the seat after them. A player elsewhere at the table leaving
+      // doesn't disturb the round in play. Compare-and-set, so a challenge or
+      // timeout settling this same turn wins instead.
+      const starter = await nextSeat(supabaseAdmin, roomId, disconnectedUserId, room.turn_direction);
+      if (starter && await claimRound(supabaseAdmin, roomId, room, starter, 0)) {
+        nextStarterUserId = starter;
+      }
     }
 
     return new Response(

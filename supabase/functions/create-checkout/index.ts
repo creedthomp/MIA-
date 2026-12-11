@@ -26,6 +26,8 @@ Deno.serve(async (req: Request) => {
     const { data: { user }, error: authError } = await supabaseUser.auth.getUser();
     if (authError || !user) throw new Error("Unauthorized");
 
+    if (!Deno.env.get("STRIPE_SECRET_KEY")) throw new Error("The shop isn't open yet — check back soon.");
+
     const { itemId, origin } = await req.json();
     const item = CATALOG[itemId];
     if (!item) throw new Error("Unknown item");
