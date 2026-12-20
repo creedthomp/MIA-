@@ -28,9 +28,6 @@ function friendlyError(msg: string): string {
   if (m.includes("already registered")) return "An account with this email already exists.";
   if (m.includes("password"))           return "Password must be at least 6 characters.";
   if (m.includes("valid email"))        return "Please enter a valid email address.";
-  if (m.includes("security purposes") || m.includes("rate limit")) {
-    return "Hang on — a signup for this email was just sent. Check your inbox, or wait a minute and try again.";
-  }
   return msg;
 }
 
@@ -140,8 +137,6 @@ function SignupForm({ compact }: { compact?: boolean }) {
   const [loading,     setLoading]     = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error,       setError]       = useState<string | null>(null);
-  // Signup accepted but email confirmation is still required
-  const [pending,     setPending]     = useState(false);
 
   async function handleGoogle() {
     setError(null);
@@ -155,16 +150,13 @@ function SignupForm({ compact }: { compact?: boolean }) {
     if (!displayName || !email || !password) { setError("Please fill in all fields."); return; }
     setError(null);
     setLoading(true);
-    const { data, error: e } = await supabase.auth.signUp({
+    const { error: e } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { display_name: displayName } },
     });
     setLoading(false);
-    if (e) { setError(friendlyError(e.message)); return; }
-    // No session back means the account needs email confirmation first;
-    // the auth guard handles the redirect when a session does exist.
-    if (!data.session) setPending(true);
+    if (e) setError(friendlyError(e.message));
   }
 
   const field = (label: string, props: React.ComponentProps<typeof TextInput>) => (
@@ -215,19 +207,13 @@ function SignupForm({ compact }: { compact?: boolean }) {
         <Text style={{ fontFamily: MONO, fontSize: 12, color: C.danger, marginTop: 10, marginBottom: 4 }}>{error}</Text>
       )}
 
-      {pending && (
-        <Text style={{ fontFamily: MONO, fontSize: 12, color: C.secondary, marginTop: 10, marginBottom: 4 }}>
-          Almost there — we sent a confirmation link to {email}. Open it, then log in.
-        </Text>
-      )}
-
       <TouchableOpacity
         onPress={handleSignup}
-        disabled={loading || pending}
-        style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: loading || pending ? 0.7 : 1 }}
+        disabled={loading}
+        style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: loading ? 0.7 : 1 }}
       >
         {loading ? <ActivityIndicator color={C.onPrimary} /> : (
-          <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>{pending ? "Check your email" : "Create account"}</Text>
+          <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Create account</Text>
         )}
       </TouchableOpacity>
 
