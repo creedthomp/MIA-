@@ -18,7 +18,7 @@ Always read the higher die first. Rolling a 2 and a 6 = **62**, not 26.
 ### Turn Order
 - A random player starts each game
 - Play goes in a circle; each claim must **meet or beat** the previous one (ties allowed)
-- If your actual roll meets or beats the previous claim you can state it honestly; if not, you must bluff higher
+- If your actual roll meets or beats the previous claim you can state it honestly; if not, you must bluff higher — or **own up**: show your dice and take **1 strike**; the next seat opens a fresh round (`concede-roll`, after an are-you-sure)
 - **MiA! chain:** after a MiA! claim the next player may still claim MiA! (a tie), until someone challenges
 
 ### Lying & Bluffing
@@ -36,12 +36,15 @@ Before picking up the cup on your turn, you may "pull it" — lift the cup to re
 ### Elimination
 A player at 0 lives is out. Game ends when one player remains.
 
+### Roll history
+- The **History** dropdown (top right of the table, `RollHistory`) lists this game's calls, pulls and strikes, grouped by round, newest first. It's built from the broadcasts this client has seen, so it starts when you open the table.
+
 ### Turn clock & leaving
 - Each turn has a **30 second** clock (`utils/turnClock.ts`, mirrored as `TURN_SECONDS` in `_shared/turns.ts`). Run it out and you take **1 strike**; the round restarts with the next seat.
 - The server owns the clock (`rooms.turn_started_at`). Every client reports an overdue turn to `turn-timeout`; the server checks its own clock and only the first report lands (`claimTimeout`). A round after a challenge starts its clock once the reveal has played.
 - The server deals the seats: when a room goes active, a trigger shuffles `turn_order` and sets `current_turn_user_id` (20240019). The game screen always loads its starting state from the server.
 - Backing out of a lobby gives up your seat (delete-own-row policy, lobby only). Rooms only take new players while in the lobby with a free seat (20240018).
-- Leaving mid-game asks to confirm, then eliminates you (`handle-disconnect`, called on yourself). The table sees a "left the table" banner.
+- Leaving mid-game asks to confirm, then eliminates you (`handle-disconnect`, called on yourself). The table sees a "left the table" banner. You can still come back to watch: the hub's card switches to **Watch your game** (`fetchMyLiveGame`).
 - A dropped connection does **not** eliminate you: your seat stays, your turns run out on the clock (1 strike each), and you can come back any time while you have strikes left — the hub's Play tab shows **Rejoin your game**. (The old host presence check that eliminated a player after 2 minutes away is gone.)
 - Broadcasts are fire-and-forget, so the game screen also checks the server's turn every 4s and resyncs if it stays out of step for two checks (a missed broadcast) — no more "the cup is with me" on a stale screen.
 

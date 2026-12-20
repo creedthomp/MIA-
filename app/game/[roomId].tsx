@@ -24,6 +24,8 @@ import { resolveAvatar } from "@/utils/avatar";
 import { isQuickMatch, isRanked } from "@/utils/roomType";
 import { DEFAULT_TABLE_LOOK, resolveTableLook, type TableLook } from "@/utils/tableLook";
 import { formatDeclaration, isValidDeclaration } from "@/utils/declarations";
+import { rollToDeclaration } from "@/utils/dice";
+import { getRank } from "@/utils/rollHierarchy";
 import { GameTable2 } from "@/components/game2/GameTable2";
 import { RoomBackdrop } from "@/components/game2/RoomBackdrop";
 import { TableTagline } from "@/components/game2/TableTagline";
@@ -32,6 +34,7 @@ import { VerdictSheet } from "@/components/game2/VerdictSheet";
 import type { TablePlayer } from "@/components/game2/PlayerPlaque";
 import { DeclarationInput } from "@/components/game/DeclarationInput";
 import { EmotePicker } from "@/components/game/EmotePicker";
+import { RollHistory, isHistoryEvent, type HistoryEntry } from "@/components/game/RollHistory";
 import { SuperCupTray, type SuperCupState } from "@/components/game/SuperCupTray";
 import { fetchIsMia } from "@/services/leaderboard";
 import { fetchEntitlements } from "@/services/purchases";
@@ -95,6 +98,13 @@ interface ExitResult {
   nextStarterUserId: string | null;
 }
 
+interface ConcedeResult extends ExitResult {
+  roll: Roll;
+  declared: Declaration;
+  newLives: number;
+  isEliminated: boolean;
+}
+
 interface TimeoutResult extends ExitResult {
   timedOutUserId: string;
   newLives: number;
@@ -149,6 +159,12 @@ export default function GameScreen() {
   const [tableNotice, setTableNotice] = useState<string | null>(null);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // Rolled under the call: own up and take a strike instead of bluffing
+  const [concedeConfirm, setConcedeConfirm] = useState(false);
+  const [conceding, setConceding] = useState(false);
+  // This game's calls, pulls and strikes (RollHistory), from the broadcasts seen here
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const historyIdRef = useRef(0);
   // Turn clock — local start of the current turn (ms), null while no one is on it
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -192,6 +208,9 @@ export default function GameScreen() {
   const canPullIt = isMyTurn && currentDeclaration != null && previousTurnUserId != null;
   // Blue Cup: declaring without having rolled
   const isPassing = phase === "my_turn_declare" && myActualRoll == null;
+  // Your dice can't meet the call — you may own up instead of bluffing
+  const rolledUnder = phase === "my_turn_declare" && myActualRoll != null && currentDeclaration != null
+    && getRank(rollToDeclaration(myActualRoll)) < getRank(currentDeclaration);
 
   const tablePlayers: TablePlayer[] = [...gamePlayers]
     .sort((a, b) => a.turnOrder - b.turnOrder)
@@ -262,7 +281,14 @@ export default function GameScreen() {
 
       subscribeToGame(
         roomId,
-        (event) => { applyBroadcastEvent(event, userId); },
+        (event) => {
+          applyBroadcastEvent(event, userId);
+          if (isHistoryEvent(event)) {
+            historyIdRef.current += 1;
+            const entry = { id: historyIdRef.current, event };
+            setHistory((h) => [...h, entry]);
+          }
+        },
         (isConnected) => {
           setConnected(isConnected);
           // Broadcasts sent while we were offline are gone — catch up
@@ -331,6 +357,14 @@ export default function GameScreen() {
             ? `${name} left the table`
             : isMe ? "You ran out of time — strike" : `${name} ran out of time — strike`,
         );
+        break;
+      }
+
+      case "ROLL_CONCEDED": {
+        const { userId, roll, declared } = lastEvent.payload;
+        const what = `${formatDeclaration(rollToDeclaration(roll))}, under ${formatDeclaration(declared)}`;
+        const name = gamePlayers.find((p) => p.userId === userId)?.displayName ?? "Someone";
+        showTableNotice(userId === user?.id ? `You rolled ${what} — strike` : `${name} rolled ${what} — strike`);
         break;
       }
 
@@ -427,7 +461,7 @@ export default function GameScreen() {
   }, [lastEvent]);
 
   // The cup goes down whenever it changes hands — a peek never carries over
-  useEffect(() => { setPeeking(false); }, [currentTurnUserId]);
+  useEffect(() => { setPeeking(false); setConcedeConfirm(false); }, [currentTurnUserId]);
 
   // Turn clock — ticks while someone is on it; past zero, every client at the
   // table reports the turn (the player on the clock may have walked off).
@@ -622,6 +656,30 @@ export default function GameScreen() {
       payload: { userId: timedOutUserId, newLives, isEliminated },
     });
     await finishRoundAfterExit(winnerUserId, nextStarterUserId);
+  }
+
+  // Rolled under the call and owning up: show the dice, take a strike, and
+  // the next seat opens a fresh round (concede-roll)
+  async function concedeRoll() {
+    if (!roomId || !user || actionBusyRef.current) return;
+    actionBusyRef.current = true;
+    setConceding(true);
+    setActionError(null);
+    const { data, error } = await invokeFunction("concede-roll", { roomId });
+    setConceding(false);
+    setConcedeConfirm(false);
+    if (error || !data || data.error) {
+      actionBusyRef.current = false;
+      setActionError(data?.error ?? "Couldn't do that. Try again.");
+      return;
+    }
+
+    const { roll, declared, newLives, isEliminated, winnerUserId, nextStarterUserId } = data as unknown as ConcedeResult;
+    await broadcastGameEvent({ type: "ROLL_CONCEDED", payload: { userId: user.id, roll, declared } });
+    await broadcastGameEvent({ type: "LIFE_LOST", payload: { userId: user.id, newLives, isEliminated } });
+    await finishRoundAfterExit(winnerUserId, nextStarterUserId);
+    actionBusyRef.current = false;
+    setPeeking(false);
   }
 
   // Walking out of the table puts you out of the game (handle-disconnect).
@@ -1065,6 +1123,12 @@ export default function GameScreen() {
               </Text>
             </View>
           )}
+          <View style={{ marginLeft: 8 }}>
+            <RollHistory
+              entries={history}
+              nameOf={(id) => id === user?.id ? "You" : gamePlayers.find((p) => p.userId === id)?.displayName ?? "Someone"}
+            />
+          </View>
         </View>
       </SafeAreaView>
 
@@ -1105,6 +1169,23 @@ export default function GameScreen() {
           )}
         </View>
 
+      {/* ── Rolled under: own up confirmation ── */}
+      <ConfirmDialog
+        visible={concedeConfirm}
+        eyebrow="Rolled under"
+        title="Show your dice and lose a life?"
+        body={
+          myActualRoll && currentDeclaration != null
+            ? `Everyone sees your ${formatDeclaration(rollToDeclaration(myActualRoll))}, under ${formatDeclaration(currentDeclaration)}. You take a strike and the next player starts a new round.`
+            : "You take a strike and the next player starts a new round."
+        }
+        confirmLabel="Take the strike"
+        cancelLabel="Keep my turn"
+        busy={conceding}
+        onConfirm={concedeRoll}
+        onCancel={() => setConcedeConfirm(false)}
+      />
+
       {/* ── Leave confirmation ── */}
       <ConfirmDialog
         visible={leaveConfirm}
@@ -1112,8 +1193,8 @@ export default function GameScreen() {
         title="Are you sure you want to leave?"
         body={
           isRankedRef.current
-            ? "You'll be out of this game, and it counts as a ranked loss."
-            : "You'll be out of this game. The table plays on without you."
+            ? "You'll be out of this game, and it counts as a ranked loss. You can still come back to watch from the Play tab."
+            : "You'll be out of this game. You can still come back to watch from the Play tab."
         }
         confirmLabel="Leave"
         busy={leaving}
@@ -1183,6 +1264,17 @@ export default function GameScreen() {
             onDeclare={handleDeclare}
             disabled={(isPassing && !passTarget) || cupBusy != null}
           />
+          {rolledUnder && myActualRoll && (
+            <TouchableOpacity
+              onPress={() => setConcedeConfirm(true)}
+              accessibilityLabel="Show your dice and take a strike"
+              style={{ alignSelf: "center", marginTop: 8, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: C.danger }}
+            >
+              <Text style={{ fontFamily: MONO, fontSize: 11, color: C.danger, fontWeight: "700", letterSpacing: 0.5 }}>
+                Rolled under? Show {formatDeclaration(rollToDeclaration(myActualRoll))} · take a strike
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 

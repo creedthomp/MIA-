@@ -29,6 +29,30 @@ if (Platform.OS === "web" && typeof document !== "undefined" && !document.queryS
   document.head.appendChild(link);
 }
 
+// Web hover feedback for every button: touchables render as tabindex=0
+// elements (disabled ones carry aria-disabled). Mouse-only via (hover: hover).
+const HOVER_CSS = `
+[tabindex="0"]:not([aria-disabled="true"]), button:not(:disabled) {
+  transition: transform 120ms ease, filter 120ms ease, opacity 150ms ease;
+}
+@media (hover: hover) {
+  [tabindex="0"]:not([aria-disabled="true"]):hover, button:not(:disabled):hover {
+    filter: brightness(1.12);
+    transform: translateY(-1px);
+  }
+}
+[tabindex="0"]:not([aria-disabled="true"]):active, button:not(:disabled):active {
+  filter: brightness(0.95);
+  transform: translateY(0) scale(0.98);
+}
+`;
+if (Platform.OS === "web" && typeof document !== "undefined" && !document.getElementById("mia-hover")) {
+  const style = document.createElement("style");
+  style.id = "mia-hover";
+  style.textContent = HOVER_CSS;
+  document.head.appendChild(style);
+}
+
 // Native: specific weights, registered under these names (see FONT in theme.ts)
 const NATIVE_FONTS: Record<string, number> = Platform.OS === "web" ? {} : {
   FiraSans_400Regular,

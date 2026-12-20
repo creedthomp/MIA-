@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
 import { TURN_SECONDS, claimRound, currentTurn, loadTurnRoom, nextSeat } from "../_shared/turns.ts";
+import { takeStrike } from "../_shared/strike.ts";
 
 // Any player at the table reports a turn whose clock has run out (the player
 // on the clock may have walked away, so it can't be left to them). The server
@@ -71,48 +72,7 @@ Deno.serve(async (req: Request) => {
       return json({ alreadyHandled: true });
     }
 
-    const { data: slowRow, error: slowError } = await supabaseAdmin
-      .from("room_players")
-      .select("lives")
-      .eq("room_id", roomId)
-      .eq("user_id", slowUserId)
-      .single();
-    if (slowError || !slowRow) throw new Error("Player not found");
-
-    const newLives = Math.max(0, slowRow.lives - 1);
-    const isEliminated = newLives === 0;
-
-    await supabaseAdmin
-      .from("room_players")
-      .update({ lives: newLives, is_active: !isEliminated })
-      .eq("room_id", roomId)
-      .eq("user_id", slowUserId)
-      .eq("is_active", true); // never revive a player who just left
-
-    await supabaseAdmin.from("game_events").insert({
-      room_id: roomId,
-      user_id: slowUserId,
-      type: "timeout",
-      payload: { userId: slowUserId, newLives, isEliminated },
-    });
-
-    const { data: activePlayers } = await supabaseAdmin
-      .from("room_players")
-      .select("user_id")
-      .eq("room_id", roomId)
-      .eq("is_active", true);
-
-    let winnerUserId: string | null = null;
-    if (activePlayers && activePlayers.length === 1) {
-      winnerUserId = activePlayers[0].user_id;
-      await supabaseAdmin.from("rooms").update({ status: "finished" }).eq("id", roomId);
-      await supabaseAdmin.from("game_events").insert({
-        room_id: roomId,
-        user_id: winnerUserId,
-        type: "game_over",
-        payload: { winnerUserId },
-      });
-    }
+    const { newLives, isEliminated, winnerUserId } = await takeStrike(supabaseAdmin, roomId, slowUserId, "timeout");
 
     return json({
       timedOutUserId: slowUserId,

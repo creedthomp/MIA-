@@ -21,7 +21,8 @@ const C = COLORS;
 
 export const CUP_W = CUP_ART_W;
 export const CUP_AREA_H = 118;
-const LIFT_DISTANCE = 96;
+// Just enough to clear the dice (their top sits ~14px above the resting mouth)
+const LIFT_DISTANCE = 42;
 // Room above the resting cup for it to lift into. It's part of this view so a
 // lifted cup is still inside its tap area (touches outside a parent's bounds
 // don't land on native); GameTable2 shifts the view up by this much.
@@ -98,7 +99,7 @@ export function DiceCup({
   }));
 
   const diceStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(0, Math.min(1, (-liftY.value - 34) / 46)),
+    opacity: Math.max(0, Math.min(1, (-liftY.value / LIFT_DISTANCE - 0.3) / 0.5)),
   }));
 
   // Ground shadow stays on the felt; softens as the cup lifts

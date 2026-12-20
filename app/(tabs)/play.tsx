@@ -131,7 +131,7 @@ function RulesTab() {
       <Section title="How it works">
         <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 10 }}>
           Roll both dice under your cup. Hide the result. State the roll to the table — maybe you tell the truth… maybe you don't.
-          {"\n\n"}Each claim must meet or beat the one before it. If your actual roll meets or beats the previous claim, you can state it honestly. If it doesn't — <Text style={{ color: C.fg, fontStyle: "italic" }}>you must bluff.</Text>
+          {"\n\n"}Each claim must meet or beat the one before it. If your actual roll meets or beats the previous claim, you can state it honestly. If it doesn't — <Text style={{ color: C.fg, fontStyle: "italic" }}>you must bluff</Text>, or show your dice and take 1 strike (−1).
           {"\n\n"}Around and around it goes, the numbers climb until someone decides they've heard enough and challenges the claim.
         </Text>
       </Section>

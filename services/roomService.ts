@@ -219,19 +219,26 @@ function isRecent(turnStartedAt: string | null, withinMs: number): boolean {
   return turnStartedAt != null && Date.now() - Date.parse(turnStartedAt) < withinMs;
 }
 
-// The game you're still playing, if any — to get back to the table after a
-// dropped connection or a closed tab
-export async function fetchMyLiveGame(userId: string): Promise<string | null> {
+export interface MyLiveGame {
+  roomId: string;
+  playing: boolean; // false once you've left or been knocked out — you can still watch
+}
+
+// Your most recent table still in play — to get back to your seat after a
+// dropped connection or a closed tab, or to watch it after you've left.
+// A seat you're still playing beats one you're out of.
+export async function fetchMyLiveGame(userId: string): Promise<MyLiveGame | null> {
   const { data } = await supabase
     .from("room_players")
-    .select("room_id, rooms!inner(status, turn_started_at)")
+    .select("room_id, is_active, rooms!inner(status, turn_started_at)")
     .eq("user_id", userId)
-    .eq("is_active", true)
     .eq("rooms.status", "active");
 
   const live = (data ?? []).filter((r) => isRecent(r.rooms.turn_started_at, MY_GAME_MS));
-  live.sort((a, b) => Date.parse(b.rooms.turn_started_at!) - Date.parse(a.rooms.turn_started_at!));
-  return live[0]?.room_id ?? null;
+  live.sort((a, b) =>
+    Number(b.is_active) - Number(a.is_active)
+    || Date.parse(b.rooms.turn_started_at!) - Date.parse(a.rooms.turn_started_at!));
+  return live[0] ? { roomId: live[0].room_id, playing: live[0].is_active } : null;
 }
 
 // Quick Match games in play right now, to watch. Private rooms aren't listed —

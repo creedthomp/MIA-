@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { fetchLiveTables, fetchMyLiveGame, type LiveTable } from "@/services/roomService";
+import { fetchLiveTables, fetchMyLiveGame, type LiveTable, type MyLiveGame } from "@/services/roomService";
 
 import { COLORS, FONT } from "@/theme";
 
@@ -17,9 +17,10 @@ interface LiveGamesProps {
   onOpenGame: (roomId: string) => void;
 }
 
-// Hub: get back into the game you're playing, or watch a live table
+// Hub: get back into the game you're playing (or watch it after you've left),
+// or watch a live table
 export function LiveGames({ userId, onOpenGame }: LiveGamesProps) {
-  const [myGame, setMyGame] = useState<string | null>(null);
+  const [myGame, setMyGame] = useState<MyLiveGame | null>(null);
   const [tables, setTables] = useState<LiveTable[]>([]);
 
   const load = useCallback(async () => {
@@ -42,7 +43,7 @@ export function LiveGames({ userId, onOpenGame }: LiveGamesProps) {
     <View style={{ marginTop: 20 }}>
       {myGame && (
         <TouchableOpacity
-          onPress={() => onOpenGame(myGame)}
+          onPress={() => onOpenGame(myGame.roomId)}
           accessibilityRole="button"
           style={{
             flexDirection: "row", alignItems: "center", gap: 12,
@@ -52,12 +53,16 @@ export function LiveGames({ userId, onOpenGame }: LiveGamesProps) {
         >
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.warn }} />
           <View style={{ flex: 1 }}>
-            <Text style={{ fontFamily: DISPLAY, fontSize: 17, fontWeight: "600", color: C.warn }}>Rejoin your game</Text>
+            <Text style={{ fontFamily: DISPLAY, fontSize: 17, fontWeight: "600", color: C.warn }}>
+              {myGame.playing ? "Rejoin your game" : "Watch your game"}
+            </Text>
             <Text style={{ fontFamily: MONO, fontSize: 12, color: C.fgMuted, marginTop: 2 }}>
-              You still have a seat at a table in play.
+              {myGame.playing ? "You still have a seat at a table in play." : "You're out, but your table is still playing."}
             </Text>
           </View>
-          <Text style={{ fontFamily: MONO, fontSize: 12, fontWeight: "700", color: C.warn }}>Back in →</Text>
+          <Text style={{ fontFamily: MONO, fontSize: 12, fontWeight: "700", color: C.warn }}>
+            {myGame.playing ? "Back in →" : "Watch →"}
+          </Text>
         </TouchableOpacity>
       )}
 

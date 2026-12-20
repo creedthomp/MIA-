@@ -12,7 +12,8 @@ export type RealtimeEventType =
   | "EMOTE"
   | "SUPER_CUP"
   | "PLAYER_LEFT"
-  | "TURN_TIMED_OUT";
+  | "TURN_TIMED_OUT"
+  | "ROLL_CONCEDED";
 
 // Spec: docs/emote-spec.md
 export type EmoteId =
@@ -94,6 +95,13 @@ export interface PlayerNoticePayload {
   userId: string;
 }
 
+// Rolled under the call and owned up: the dice are shown and they take a strike
+export interface RollConcededPayload {
+  userId: string;
+  roll: Roll;
+  declared: Declaration;
+}
+
 export type RealtimeEvent =
   | { type: "ROLL_DECLARED"; payload: RollDeclaredPayload }
   | { type: "CHALLENGE"; payload: ChallengePayload }
@@ -105,4 +113,5 @@ export type RealtimeEvent =
   | { type: "EMOTE"; payload: EmotePayload }
   | { type: "SUPER_CUP"; payload: SuperCupPayload }
   | { type: "PLAYER_LEFT"; payload: PlayerNoticePayload }
-  | { type: "TURN_TIMED_OUT"; payload: PlayerNoticePayload };
+  | { type: "TURN_TIMED_OUT"; payload: PlayerNoticePayload }
+  | { type: "ROLL_CONCEDED"; payload: RollConcededPayload };
