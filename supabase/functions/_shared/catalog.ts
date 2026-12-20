@@ -11,7 +11,7 @@ export interface CatalogItem {
 }
 
 // Ids must match SUPER_CUP_IDS in utils/superCups.ts ("supercup_<id>").
-const SUPER_CUP_ITEM_IDS = ["gold", "green", "blue", "red", "purple", "black"].map((id) => `supercup_${id}`);
+const SUPER_CUP_ITEM_IDS = ["gold", "green", "blue", "orange", "purple", "black"].map((id) => `supercup_${id}`);
 
 export const CATALOG: Record<string, CatalogItem> = {
   // Cups
@@ -34,10 +34,10 @@ export const CATALOG: Record<string, CatalogItem> = {
   supercup_gold:   { name: "Gold Cup — Jackpot",      priceCents: 199, kind: "supercup", bundleOnly: true },
   supercup_green:  { name: "Green Cup — Sure Thing",  priceCents: 199, kind: "supercup" },
   supercup_blue:   { name: "Blue Cup — Hot Potato",   priceCents: 199, kind: "supercup" },
-  supercup_red:    { name: "Red Cup — X-Ray",         priceCents: 199, kind: "supercup" },
+  supercup_orange: { name: "Orange Cup — X-Ray",      priceCents: 199, kind: "supercup" },
   supercup_purple: { name: "Purple Cup — Reverse",    priceCents: 199, kind: "supercup" },
   supercup_black:  { name: "Black Cup — Shield",      priceCents: 199, kind: "supercup" },
 
   // Bundles
-  bundle_supercups: { name: "Super Cups Bundle — all six", priceCents: 799, kind: "bundle", grants: SUPER_CUP_ITEM_IDS },
+  bundle_supercups: { name: "Super Cups Bundle — all six", priceCents: 600, kind: "bundle", grants: SUPER_CUP_ITEM_IDS },
 };

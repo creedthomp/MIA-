@@ -4,8 +4,8 @@
 // theme.ts (TABLE_STYLES, CUP_COLORS).
 
 export const TABLE_STYLE_IDS = ["poker", "charcoal", "burgundy", "navy"] as const;
-// The six physical MiA! cups, in the order miadicegame.com lists them
-export const CUP_COLOR_IDS = ["yellow", "pink", "blue", "silver", "white", "black"] as const;
+// The table cups. Red is the default; Black is reserved for the Black Super Cup.
+export const CUP_COLOR_IDS = ["red", "yellow", "pink", "blue", "silver", "white"] as const;
 
 export type TableStyleId = (typeof TABLE_STYLE_IDS)[number];
 export type CupColorId = (typeof CUP_COLOR_IDS)[number];
@@ -15,7 +15,7 @@ export interface TableLook {
   cupColor: CupColorId;
 }
 
-export const DEFAULT_TABLE_LOOK: TableLook = { tableStyle: "charcoal", cupColor: "black" };
+export const DEFAULT_TABLE_LOOK: TableLook = { tableStyle: "charcoal", cupColor: "red" };
 
 function pick<T>(items: readonly T[], rand: () => number): T {
   return items[Math.floor(rand() * items.length) % items.length];

@@ -268,8 +268,8 @@ describe("room types", () => {
 
 describe("super cups", () => {
   it("only owned supercup entitlements count", () => {
-    const e = new Set([superCupItemId("red"), "supercup_bogus", "gold"]);
-    expect(ownedSuperCups(e)).toEqual(["red"]);
+    const e = new Set([superCupItemId("orange"), "supercup_bogus", "gold"]);
+    expect(ownedSuperCups(e)).toEqual(["orange"]);
   });
 
   it("the bundle counts as owned only with all six", () => {

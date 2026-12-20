@@ -450,7 +450,7 @@ function LeaderboardTab() {
 // `itemId` must match a key in supabase/functions/_shared/catalog.ts (the
 // server sets the real price). A null itemId is a free default (owned).
 const SHOP_CUPS: { itemId: string | null; name: string; tint: string; price: string | null }[] = [
-  { itemId: null,         ...CUP_COLORS.black,  price: null },
+  { itemId: null,         ...CUP_COLORS.red,    price: null },
   { itemId: "cup_yellow", ...CUP_COLORS.yellow, price: "$1.00" },
   { itemId: "cup_pink",   ...CUP_COLORS.pink,   price: "$1.00" },
   { itemId: "cup_blue",   ...CUP_COLORS.blue,   price: "$1.00" },
@@ -469,7 +469,7 @@ const SHOP_EMOTES: { itemId: string; emoji: string; label: string; price: string
 
 // Display only — the charged prices are supercup_* / bundle_supercups in catalog.ts
 const SUPER_CUP_PRICE = "$1.99";
-const SUPER_CUP_BUNDLE_PRICE = "$7.99";
+const SUPER_CUP_BUNDLE_PRICE = "$6.00";
 
 // The in-game cup, as it sits on the felt
 function CupSwatch({ tint }: { tint: string }) {

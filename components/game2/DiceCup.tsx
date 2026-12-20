@@ -48,7 +48,7 @@ export function DiceCup({
   isRolling,
   interactive,
   isMyTurn,
-  tint = CUP_COLORS.black.tint,
+  tint = CUP_COLORS.red.tint,
 }: DiceCupProps) {
   const liftY = useSharedValue(0);
   const shakeX = useSharedValue(0);

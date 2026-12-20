@@ -59,7 +59,7 @@ Turns are tracked server-side (`rooms.current_turn_user_id`, `previous_turn_user
 - **Gold — Jackpot** (before rolling): roll is MiA! or 3-1, 50/50.
 - **Green — Sure Thing** (before rolling): roll is a random double.
 - **Blue — Hot Potato** (instead of rolling, needs a call): call blind and hand the cup to any player. The dice under the cup become your claim.
-- **Red — X-Ray** (before deciding, needs a call): you alone see the dice under the cup.
+- **Orange — X-Ray** (before deciding, needs a call): you alone see the dice under the cup.
 - **Purple — Reverse** (when declaring): play direction flips after your call, and stays flipped into later rounds.
 - **Black — Shield** (arm on your turn, secret): the next challenge you lose costs no strike.
 

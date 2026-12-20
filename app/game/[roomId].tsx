@@ -815,8 +815,8 @@ export default function GameScreen() {
         setPassTarget(null);
         setPassing(true);
         break;
-      case "red": {
-        const result = await invokeSuperCup("red");
+      case "orange": {
+        const result = await invokeSuperCup("orange");
         if (result?.roll) setXrayRoll(result.roll);
         break;
       }
@@ -837,7 +837,7 @@ export default function GameScreen() {
       case "green":
         return phase === "my_turn_pre_roll";
       case "blue":
-      case "red":
+      case "orange":
         return phase === "my_turn_pre_roll" && canPullIt && !xrayRoll;
       case "purple":
         return phase === "my_turn_declare" && !isPassing;

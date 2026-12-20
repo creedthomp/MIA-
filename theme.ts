@@ -247,7 +247,7 @@ export const CUP_COLORS: Record<CupColorId, { name: string; tint: string }> = {
   blue:   { name: "Blue",   tint: "#2fa3e6" },
   silver: { name: "Silver", tint: "#9a9ca3" },
   white:  { name: "White",  tint: "#f7f5f2" },
-  black:  { name: "Black",  tint: "#1c1c1c" },
+  red:    { name: "Red",    tint: "#c8102e" },
 };
 
 // Super Cups (utils/superCups.ts) — power-up cups, saturated so they read
@@ -256,7 +256,7 @@ export const SUPER_CUP_TINTS: Record<SuperCupId, string> = {
   gold:   "#e8b923",
   green:  "#2fb35c",
   blue:   "#2563eb",
-  red:    "#dc2626",
+  orange: "#f2781e",
   purple: "#8b3fd9",
   black:  "#111111",
 };

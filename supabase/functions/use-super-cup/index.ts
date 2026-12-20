@@ -8,7 +8,7 @@ import { spendSuperCup } from "../_shared/superCups.ts";
 // through declare-roll instead.
 //   gold  — instead of rolling: MiA! or 3-1, 50/50  → { roll }
 //   green — instead of rolling: a random double     → { roll }
-//   red   — X-ray, before rolling or challenging    → { roll } (the dice under the cup)
+//   orange — X-ray, before rolling or challenging   → { roll } (the dice under the cup)
 //   black — arms a shield; resolve-challenge spends it on the next lost challenge
 
 function die(): number {
@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
 
     const { roomId, cupId } = (await req.json()) as { roomId: string; cupId: string };
     if (!roomId || !cupId) throw new Error("Missing roomId or cupId");
-    if (!["gold", "green", "red", "black"].includes(cupId)) throw new Error("Play this cup when you call");
+    if (!["gold", "green", "orange", "black"].includes(cupId)) throw new Error("Play this cup when you call");
 
     const room = await loadTurnRoom(supabaseAdmin, roomId);
     await requireTurn(supabaseAdmin, roomId, room, user.id);
@@ -55,7 +55,7 @@ Deno.serve(async (req: Request) => {
 
     const hasRolled = rollRow?.user_id === user.id;
     if (cupId !== "black" && hasRolled) throw new Error("You've already rolled this turn");
-    if (cupId === "red" && (room.current_declaration == null || !rollRow)) {
+    if (cupId === "orange" && (room.current_declaration == null || !rollRow)) {
       throw new Error("There's no call to X-ray");
     }
 
@@ -73,7 +73,7 @@ Deno.serve(async (req: Request) => {
       await placeRoll(supabaseAdmin, roomId, user.id, roll);
     }
 
-    if (cupId === "red") roll = rollRow!.roll as [number, number];
+    if (cupId === "orange") roll = rollRow!.roll as [number, number];
 
     // Roll goes to the caller only — never broadcast
     return new Response(JSON.stringify({ roll }), {
