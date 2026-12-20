@@ -29,7 +29,7 @@ export const CATALOG: Record<string, CatalogItem> = {
   emote_cap:     { name: "Cap Emote",       priceCents: 100, kind: "emote" },
   emote_target:  { name: "Called It Emote", priceCents: 100, kind: "emote" },
 
-  // Super Cups — owned permanently; a player may play one per game, in Super Cups rooms.
+  // Super Cups — owned permanently; a player may play each one they own once per game, in Super Cups rooms.
   // Gold is bundle-only: it stays a supercup so ownership checks still work.
   supercup_gold:   { name: "Gold Cup — Jackpot",      priceCents: 199, kind: "supercup", bundleOnly: true },
   supercup_green:  { name: "Green Cup — Sure Thing",  priceCents: 199, kind: "supercup" },

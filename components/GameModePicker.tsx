@@ -17,7 +17,7 @@ interface GameModePickerProps {
 
 const MODES = [
   { superCups: false, label: "Classic",    blurb: "Pure dice and bluffing." },
-  { superCups: true,  label: "Super Cups", blurb: "Each player may play one owned Super Cup per game." },
+  { superCups: true,  label: "Super Cups", blurb: "Play each Super Cup you own once per game." },
 ] as const;
 
 // Lobby card: classic vs Super Cups. Everyone sees it; only the host changes it.

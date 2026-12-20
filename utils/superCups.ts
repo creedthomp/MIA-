@@ -1,5 +1,5 @@
 // Super Cups: purchasable one-shot powers. Owned permanently once bought; a
-// player may play ONE per game, on their own turn, only in rooms with Super
+// player may play EACH cup they own once per game, on their own turn, only in rooms with Super
 // Cups mode on (rooms.super_cups).
 // Ownership is the entitlement "supercup_<id>"; the server-side twin of this
 // list is supabase/functions/_shared/catalog.ts. Tints live in theme.ts.

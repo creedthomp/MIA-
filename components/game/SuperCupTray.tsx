@@ -19,8 +19,8 @@ interface SuperCupTrayProps {
   onPress: (id: SuperCupId) => void;
 }
 
-// The player's owned Super Cups, one chip each. One plays per game; the
-// spent cup dims furthest, the rest stay dimmed until next game.
+// The player's owned Super Cups, one chip each. Each plays once per game;
+// spent cups dim until next game.
 export function SuperCupTray({ cups, states, usable, selected, busy, onPress }: SuperCupTrayProps) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>

@@ -3,7 +3,7 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { loadTurnRoom, placeRoll, requireTurn } from "../_shared/turns.ts";
 import { spendSuperCup } from "../_shared/superCups.ts";
 
-// Plays the caller's one Super Cup for this game (utils/superCups.ts), on
+// Plays one of the caller's Super Cups (each once per game, utils/superCups.ts), on
 // their turn. Blue and Purple change the call itself, so they're played
 // through declare-roll instead.
 //   gold  — instead of rolling: MiA! or 3-1, 50/50  → { roll }

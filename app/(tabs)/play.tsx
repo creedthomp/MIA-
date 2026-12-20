@@ -49,7 +49,7 @@ const TABS: { id: Tab; label: string }[] = [
 // getter so it's read at render (the palette toggle mutates COLORS).
 const QUICK_MODES = [
   { type: "quickmatch",       loading: "quick",      label: "Classic",    get color() { return C.secondary; }, ranked: true,  blurb: "Pure dice and bluffing. Counts toward trophies and the leaderboard." },
-  { type: "quickmatch_super", loading: "superQuick", label: "Super Cups", get color() { return C.warn; },      ranked: false, blurb: "Each player may play one owned Super Cup per game." },
+  { type: "quickmatch_super", loading: "superQuick", label: "Super Cups", get color() { return C.warn; },      ranked: false, blurb: "Play each Super Cup you own once per game." },
 ] as const;
 
 // ── Tab bar ──────────────────────────────────────────────────────
@@ -568,8 +568,8 @@ function ShopTab() {
 
       <Section title="Super Cups">
         <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 17, marginBottom: 14 }}>
-          One-shot powers. Yours to keep once bought — play one per game, on your
-          turn, at tables with Super Cups mode on.
+          One-shot powers. Yours to keep once bought — play each one you own once
+          per game, on your turn, at tables with Super Cups mode on.
         </Text>
         {freeCups && (
           <Text style={{ fontFamily: MONO, fontSize: 11, color: C.success, lineHeight: 17, marginBottom: 14 }}>

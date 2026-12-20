@@ -139,8 +139,8 @@ export default function GameScreen() {
   const [tableLook, setTableLookState] = useState<TableLook>(DEFAULT_TABLE_LOOK);
   // Super Cups — only populated when the room has the mode on
   const [myCups, setMyCups] = useState<SuperCupId[]>([]);
-  // One Super Cup per game: the one played (Black stays armed until it saves you)
-  const [playedCup, setPlayedCup] = useState<{ id: SuperCupId; state: SuperCupState } | null>(null);
+  // Each owned cup plays once per game (Black stays armed until it saves you)
+  const [cupStates, setCupStates] = useState<Partial<Record<SuperCupId, SuperCupState>>>({});
   const [cupBusy, setCupBusy] = useState<SuperCupId | null>(null);
   const [reverseOn, setReverseOn] = useState(false);          // Purple, applies at declare
   const [passTarget, setPassTarget] = useState<string | null>(null); // Blue
@@ -360,7 +360,7 @@ export default function GameScreen() {
       // reveal: cup lifts aside, dice sit on the felt, then the verdict card drops.
       case "CHALLENGE_RESOLVED": {
         if (lastEvent.payload.shielded && lastEvent.payload.loserUserId === user?.id) {
-          setPlayedCup({ id: "black", state: "used" });
+          setCupStates((s) => ({ ...s, black: "used" }));
         }
         setXrayRoll(null);
         if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
@@ -729,17 +729,17 @@ export default function GameScreen() {
     return { roll: (data.roll as Roll | null) ?? null };
   }
 
-  // The tray forgets a spent cup on reload; the server remembers. When it
-  // says so, dim the tray so the player isn't offered cups they can't play.
+  // The tray forgets spent cups on reload; the server remembers. When it
+  // says so, dim that cup so the player isn't offered it again.
   function noteCupAlreadyPlayed(cupId: SuperCupId, serverError: string | undefined) {
-    if (serverError?.includes("already played your Super Cup")) {
-      setPlayedCup({ id: cupId, state: "used" });
+    if (serverError?.includes("already played your")) {
+      setCupStates((s) => ({ ...s, [cupId]: "used" }));
     }
   }
 
   async function markCupPlayed(cupId: SuperCupId) {
     if (!user) return;
-    setPlayedCup({ id: cupId, state: cupId === "black" ? "armed" : "used" });
+    setCupStates((s) => ({ ...s, [cupId]: cupId === "black" ? "armed" : "used" }));
     // The Black Cup shield stays secret until it saves you
     if (cupId !== "black") {
       await broadcastGameEvent({ type: "SUPER_CUP", payload: { userId: user.id, cupId } });
@@ -771,9 +771,9 @@ export default function GameScreen() {
     }
   }
 
-  // Super Cups are played on your own turn, one per game
+  // Super Cups are played on your own turn, each once per game
   function canPlayCup(cupId: SuperCupId): boolean {
-    if (playedCup || !isMyTurn) return false;
+    if (cupStates[cupId] || !isMyTurn) return false;
     switch (cupId) {
       case "gold":
       case "green":
@@ -1196,7 +1196,7 @@ export default function GameScreen() {
         <View style={{ marginBottom: 12 }}>
           <SuperCupTray
             cups={myCups}
-            states={playedCup ? { [playedCup.id]: playedCup.state } : {}}
+            states={cupStates}
             usable={canPlayCup}
             selected={reverseOn ? "purple" : null}
             busy={cupBusy}
