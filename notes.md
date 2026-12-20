@@ -26,7 +26,7 @@ Always read the higher die first. Rolling a 2 and a 6 = **62**, not 26.
 - A claim counts as honest if the real roll **meets or beats** it
 
 ### Challenging ("Pulling It")
-Before picking up the cup on your turn, you may "pull it" — lift the cup to reveal the previous player's actual roll:
+Before picking up the cup on your turn, you may "pull it" — lift the cup to reveal the previous player's actual roll. Whoever loses the challenge loses exactly **one point (1 strike)** — never more. (The older printed brochure had a caught liar take 2; the app's rule is 1, enforced in `resolve-challenge` and `utils/challenge.ts`.)
 - **Bluff caught** (real roll is below the claim) → the bluffer takes **1 strike**, and the challenger rolls next
 - **Challenge wrong** (real roll meets or beats the claim) → the challenger takes **1 strike** and passes the cup (the next player rolls)
 
@@ -41,10 +41,16 @@ A player at 0 lives is out. Game ends when one player remains.
 - The server owns the clock (`rooms.turn_started_at`). Every client reports an overdue turn to `turn-timeout`; the server checks its own clock and only the first report lands (`claimTimeout`). A round after a challenge starts its clock once the reveal has played.
 - The server deals the seats: when a room goes active, a trigger shuffles `turn_order` and sets `current_turn_user_id` (20240019). The game screen always loads its starting state from the server.
 - Backing out of a lobby gives up your seat (delete-own-row policy, lobby only). Rooms only take new players while in the lobby with a free seat (20240018).
-- Leaving mid-game asks to confirm, then eliminates you (`handle-disconnect`, which a player may call on themselves). The table sees a "left the table" banner, also shown when the host's presence check drops a player.
+- Leaving mid-game asks to confirm, then eliminates you (`handle-disconnect`, called on yourself). The table sees a "left the table" banner.
+- A dropped connection does **not** eliminate you: your seat stays, your turns run out on the clock (1 strike each), and you can come back any time while you have strikes left — the hub's Play tab shows **Rejoin your game**. (The old host presence check that eliminated a player after 2 minutes away is gone.)
+- Broadcasts are fire-and-forget, so the game screen also checks the server's turn every 4s and resyncs if it stays out of step for two checks (a missed broadcast) — no more "the cup is with me" on a stale screen.
+
+### Spectating
+- Anyone signed in can watch a game in play: enter a started game's code in **Join with Code**, or tap **Watch** on a Quick Match under **Live now** on the Play tab. Private rooms aren't listed.
+- `room_players` is readable by everyone once a room has left the lobby (20240021). Spectators get no emote tray and don't report the turn clock; eliminated players stay seated and watch the rest of the game.
 
 ### Super Cups (optional mode)
-Purchasable one-shot powers (`utils/superCups.ts`, priced in `_shared/catalog.ts` as `supercup_<id>`). Bought once via Stripe and owned permanently (`entitlements`). Each player may play **one Super Cup per game**, on **their own turn**, only at tables with **Super Cups** mode on (`rooms.super_cups`): private rooms where the host picked it, and **Super Cup Match** (`rooms.type = 'quickmatch_super'`), a matchmade pool of its own. Regular Quick Match is always Classic. Super Cups games are never ranked. The server checks ownership, the mode, the turn, and the one-per-game rule (`super_cup_uses`, primary key room + player). Gold, Green, Red and Black go through `use-super-cup`; Blue and Purple are played with the call through `declare-roll`.
+Purchasable one-shot powers (`utils/superCups.ts`, priced in `_shared/catalog.ts` as `supercup_<id>`). The Gold Cup is never sold alone: it comes only in `bundle_supercups`, which grants all six (`create-checkout` refuses `supercup_gold`, and the bundle once all six are owned). Bought once via Stripe and owned permanently (`entitlements`). Each player may play **one Super Cup per game**, on **their own turn**, only at tables with **Super Cups** mode on (`rooms.super_cups`): private rooms where the host picked it, and **Super Cup Match** (`rooms.type = 'quickmatch_super'`), a matchmade pool of its own. Regular Quick Match is always Classic. Super Cups games are never ranked. The server checks ownership, the mode, the turn, and the one-per-game rule (`super_cup_uses`, primary key room + player). Gold, Green, Red and Black go through `use-super-cup`; Blue and Purple are played with the call through `declare-roll`.
 
 Turns are tracked server-side (`rooms.current_turn_user_id`, `previous_turn_user_id`, `current_declaration`, `turn_direction`, written only in `_shared/turns.ts`). `roll-dice`, `declare-roll`, `use-super-cup` and `resolve-challenge` all reject out-of-turn calls. `declare-roll` picks the next player, and `resolve-challenge` / `handle-disconnect` pick the next round's opener.
 - **Gold — Jackpot** (before rolling): roll is MiA! or 3-1, 50/50.
@@ -52,7 +58,7 @@ Turns are tracked server-side (`rooms.current_turn_user_id`, `previous_turn_user
 - **Blue — Hot Potato** (instead of rolling, needs a call): call blind and hand the cup to any player. The dice under the cup become your claim.
 - **Red — X-Ray** (before deciding, needs a call): you alone see the dice under the cup.
 - **Purple — Reverse** (when declaring): play direction flips after your call, and stays flipped into later rounds.
-- **Black — Shield** (arm on your turn, secret): the next challenge you lose costs no life.
+- **Black — Shield** (arm on your turn, secret): the next challenge you lose costs no strike.
 
 Every play except Black is announced to the table.
 

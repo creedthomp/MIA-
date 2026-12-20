@@ -5,8 +5,13 @@
 export interface CatalogItem {
   name: string;
   priceCents: number;
-  kind: "cup" | "emote" | "supercup";
+  kind: "cup" | "emote" | "supercup" | "bundle";
+  bundleOnly?: boolean; // never sold on its own — only through a bundle
+  grants?: string[];    // bundles: the item ids a purchase grants
 }
+
+// Ids must match SUPER_CUP_IDS in utils/superCups.ts ("supercup_<id>").
+const SUPER_CUP_ITEM_IDS = ["gold", "green", "blue", "red", "purple", "black"].map((id) => `supercup_${id}`);
 
 export const CATALOG: Record<string, CatalogItem> = {
   // Cups
@@ -25,11 +30,14 @@ export const CATALOG: Record<string, CatalogItem> = {
   emote_target:  { name: "Called It Emote", priceCents: 100, kind: "emote" },
 
   // Super Cups — owned permanently; a player may play one per game, in Super Cups rooms.
-  // Ids must match SUPER_CUP_IDS in utils/superCups.ts ("supercup_<id>").
-  supercup_gold:   { name: "Gold Cup — Jackpot",      priceCents: 199, kind: "supercup" },
+  // Gold is bundle-only: it stays a supercup so ownership checks still work.
+  supercup_gold:   { name: "Gold Cup — Jackpot",      priceCents: 199, kind: "supercup", bundleOnly: true },
   supercup_green:  { name: "Green Cup — Sure Thing",  priceCents: 199, kind: "supercup" },
   supercup_blue:   { name: "Blue Cup — Hot Potato",   priceCents: 199, kind: "supercup" },
   supercup_red:    { name: "Red Cup — X-Ray",         priceCents: 199, kind: "supercup" },
   supercup_purple: { name: "Purple Cup — Reverse",    priceCents: 199, kind: "supercup" },
   supercup_black:  { name: "Black Cup — Shield",      priceCents: 199, kind: "supercup" },
+
+  // Bundles
+  bundle_supercups: { name: "Super Cups Bundle — all six", priceCents: 799, kind: "bundle", grants: SUPER_CUP_ITEM_IDS },
 };

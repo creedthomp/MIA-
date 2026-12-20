@@ -3,7 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createAuthSlice, type AuthSlice } from "./store/authSlice";
 import { createGameSlice, type GameSlice } from "./store/gameSlice";
 import { createLobbySlice, type LobbySlice } from "./store/lobbySlice";
-import { createSettingsSlice, type SettingsSlice, EMOTES_MUTED_KEY } from "./store/settingsSlice";
+import { createSettingsSlice, type SettingsSlice, EMOTES_MUTED_KEY, PALETTE_KEY } from "./store/settingsSlice";
+import { PALETTE_IDS, applyPalette, type PaletteId } from "@/theme";
 
 type Store = AuthSlice & GameSlice & LobbySlice & SettingsSlice;
 
@@ -14,9 +15,14 @@ export const useStore = create<Store>((set) => ({
   ...createSettingsSlice(set as Parameters<typeof createSettingsSlice>[0]),
 }));
 
-// Hydrate persisted settings once at startup
-AsyncStorage.getItem(EMOTES_MUTED_KEY)
-  .then((v) => {
-    if (v === "1") useStore.setState({ emotesMuted: true });
+// Hydrate persisted settings once at startup. The root layout waits on this
+// (behind the splash) so the saved color profile is applied before first paint.
+export const settingsHydrated: Promise<void> = AsyncStorage.multiGet([EMOTES_MUTED_KEY, PALETTE_KEY])
+  .then(([[, muted], [, palette]]) => {
+    if (muted === "1") useStore.setState({ emotesMuted: true });
+    if (palette && PALETTE_IDS.includes(palette as PaletteId)) {
+      applyPalette(palette as PaletteId);
+      useStore.setState({ palette: palette as PaletteId });
+    }
   })
   .catch(() => {});

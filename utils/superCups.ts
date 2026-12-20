@@ -20,8 +20,14 @@ export const SUPER_CUPS: Record<SuperCupId, SuperCupInfo> = {
   blue:   { name: "Blue Cup",   title: "Hot Potato", blurb: "Don't roll. Call it and hand the cup to anyone." },
   red:    { name: "Red Cup",    title: "X-Ray",      blurb: "Secretly look under the cup before you decide." },
   purple: { name: "Purple Cup", title: "Reverse",    blurb: "After your call, play changes direction." },
-  black:  { name: "Black Cup",  title: "Shield",     blurb: "Arm it on your turn. The next challenge you lose costs no life." },
+  black:  { name: "Black Cup",  title: "Shield",     blurb: "Arm it on your turn. The next challenge you lose costs no strike." },
 };
+
+// Gold is never sold alone — only in the all-six bundle (catalog.ts bundleOnly)
+export const BUNDLE_ONLY_SUPER_CUPS: readonly SuperCupId[] = ["gold"];
+
+// Catalog id of the bundle that grants all six (catalog.ts bundle_supercups)
+export const SUPER_CUP_BUNDLE_ID = "bundle_supercups";
 
 export function superCupItemId(id: SuperCupId): string {
   return `supercup_${id}`;
@@ -30,4 +36,9 @@ export function superCupItemId(id: SuperCupId): string {
 // Entitlement item ids → the super cups owned, in catalog order
 export function ownedSuperCups(entitlements: Set<string>): SuperCupId[] {
   return SUPER_CUP_IDS.filter((id) => entitlements.has(superCupItemId(id)));
+}
+
+// The bundle shows as owned once all six are owned (bought or promo)
+export function ownsAllSuperCups(entitlements: Set<string>): boolean {
+  return ownedSuperCups(entitlements).length === SUPER_CUP_IDS.length;
 }

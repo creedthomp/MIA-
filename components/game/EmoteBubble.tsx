@@ -12,8 +12,9 @@ import Animated, {
 import { EMOTES } from "@/utils/emotes";
 import type { EmoteId } from "@/types/realtimeEvents";
 
-import { FONT } from "@/theme";
+import { COLORS, FONT } from "@/theme";
 
+const C = COLORS;
 const MONO = FONT.brand;
 
 // Keep in sync with EMOTE_VISIBLE_MS in the game screen (bubble starts
@@ -70,7 +71,7 @@ export function EmoteBubble({ emote, anchorX, anchorY, onRight }: EmoteBubblePro
         style={[
           style,
           {
-            backgroundColor: "#f4f4f4",
+            backgroundColor: C.bubble,
             borderRadius: 14,
             borderBottomLeftRadius: onRight ? 14 : 3,
             borderBottomRightRadius: onRight ? 3 : 14,
@@ -79,7 +80,7 @@ export function EmoteBubble({ emote, anchorX, anchorY, onRight }: EmoteBubblePro
             flexDirection: "row",
             alignItems: "center",
             gap: 5,
-            shadowColor: "#000",
+            shadowColor: C.shadow,
             shadowOffset: { width: 0, height: 3 },
             shadowOpacity: 0.4,
             shadowRadius: 6,
@@ -88,7 +89,7 @@ export function EmoteBubble({ emote, anchorX, anchorY, onRight }: EmoteBubblePro
         ]}
       >
         <Text style={{ fontSize: 16 }}>{emoji}</Text>
-        <Text style={{ fontFamily: MONO, fontSize: 11, fontWeight: "700", color: "#141414" }}>
+        <Text style={{ fontFamily: MONO, fontSize: 11, fontWeight: "700", color: C.onBubble }}>
           {phrase}
         </Text>
       </Animated.View>

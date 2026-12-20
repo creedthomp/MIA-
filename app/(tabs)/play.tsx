@@ -23,15 +23,17 @@ import { getOrCreateFriendCode, addFriendByCode, fetchIncomingRequests, acceptRe
 import { getTier } from "@/utils/ranking";
 import { resolveAvatar, AVATAR_TINT_IDS, type AvatarTint } from "@/utils/avatar";
 import { SkullAvatar } from "@/components/SkullAvatar";
+import { LiveGames } from "@/components/LiveGames";
 import { SKULL_IDS, type SkullId } from "@/assets/characters/skulls";
 import { CupArt } from "@/components/game2/CupArt";
-import { SUPER_CUP_IDS, SUPER_CUPS, superCupItemId } from "@/utils/superCups";
+import { BUNDLE_ONLY_SUPER_CUPS, SUPER_CUP_BUNDLE_ID, SUPER_CUP_IDS, SUPER_CUPS, ownsAllSuperCups, superCupItemId } from "@/utils/superCups";
 import { TURN_SECONDS } from "@/utils/turnClock";
 
-import { COLORS, CUP_COLORS, FONT, SUPER_CUP_TINTS, avatarColor } from "@/theme";
+import { COLORS, CUP_COLORS, FONT, PALETTE_IDS, PALETTE_NAMES, SUPER_CUP_TINTS, avatarColor } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 type Tab = "play" | "shop" | "rules" | "leaderboard" | "settings";
 
@@ -43,10 +45,11 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "settings",    label: "Settings" },
 ];
 
-// Quick Match submenu — each mode is its own matchmaking pool
+// Quick Match submenu — each mode is its own matchmaking pool. `color` is a
+// getter so it's read at render (the palette toggle mutates COLORS).
 const QUICK_MODES = [
-  { type: "quickmatch",       loading: "quick",      label: "Classic",    color: C.secondary, ranked: true,  blurb: "Pure dice and bluffing. Counts toward trophies and the leaderboard." },
-  { type: "quickmatch_super", loading: "superQuick", label: "Super Cups", color: C.warn,      ranked: false, blurb: "Each player may play one owned Super Cup per game." },
+  { type: "quickmatch",       loading: "quick",      label: "Classic",    get color() { return C.secondary; }, ranked: true,  blurb: "Pure dice and bluffing. Counts toward trophies and the leaderboard." },
+  { type: "quickmatch_super", loading: "superQuick", label: "Super Cups", get color() { return C.warn; },      ranked: false, blurb: "Each player may play one owned Super Cup per game." },
 ] as const;
 
 // ── Tab bar ──────────────────────────────────────────────────────
@@ -110,23 +113,23 @@ function RulesTab() {
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 4, color: C.accent, textTransform: "uppercase", marginBottom: 8 }}>
         How to play
       </Text>
-      <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 32 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 32 }}>
         The Rules
       </Text>
 
       <Section title="Overview">
-        <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
           One player at a time, each roll is a secret, each claim is a gamble — and the only thing the table knows for sure is that someone, eventually, is lying.
           {"\n\n"}Be the last player remaining. Collect 5 strikes and you're eliminated.
         </Text>
         <RuleRow label="Players" value="2 or more" />
         <RuleRow label="Equipment" value="2 dice + 1 cup" />
         <RuleRow label="Turn order" value="Sequential around the table" />
-        <RuleRow label="Turn clock" value={`${TURN_SECONDS}s — run out, take a strike`} />
+        <RuleRow label="Turn clock" value={`${TURN_SECONDS}s — run out, take 1 strike`} />
       </Section>
 
       <Section title="How it works">
-        <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 10 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 10 }}>
           Roll both dice under your cup. Hide the result. State the roll to the table — maybe you tell the truth… maybe you don't.
           {"\n\n"}Each claim must meet or beat the one before it. If your actual roll meets or beats the previous claim, you can state it honestly. If it doesn't — <Text style={{ color: C.fg, fontStyle: "italic" }}>you must bluff.</Text>
           {"\n\n"}Around and around it goes, the numbers climb until someone decides they've heard enough and challenges the claim.
@@ -137,24 +140,24 @@ function RulesTab() {
         <RuleRow label="Non-doubles" value="31, 32, 41 … 64, 65" />
         <RuleRow label="Doubles" value="11, 22, 33, 44, 55, 66" />
         <RuleRow label="MiA! · 21" value="Beats everything" accent />
-        <Text style={{ fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
           Always state the higher number first. Any double beats every non-double.
         </Text>
       </Section>
 
       <Section title="Challenging">
-        <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
-          The next player may challenge the current roll. The cup is lifted to reveal the truth.
+        <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted, marginBottom: 14 }}>
+          The next player may challenge the current roll — <Text style={{ color: C.fg, fontWeight: "600" }}>Pull It</Text>. The cup is lifted to reveal the truth. Whoever loses the challenge takes exactly <Text style={{ color: C.fg, fontWeight: "600" }}>1 strike (−1)</Text>, never more.
         </Text>
-        <RuleRow label="Bluff caught" value="Bluffer takes a strike, challenger rolls" accent />
-        <RuleRow label="Challenge wrong" value="Challenger takes a strike, passes the cup" />
-        <Text style={{ fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
+        <RuleRow label="Bluff caught" value="Bluffer takes 1 strike (−1), challenger rolls" accent />
+        <RuleRow label="Challenge wrong" value="Challenger takes 1 strike (−1), passes the cup" />
+        <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 21, color: C.fgFaint, marginTop: 12 }}>
           After a challenge the board resets — no minimum to beat.
         </Text>
       </Section>
 
       <Section title="MiA! — the special roll">
-        <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted }}>
+        <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted }}>
           If you roll 21, you may immediately declare "MiA!"{"\n\n"}
           The next player can still roll MiA!, creating a chain until someone is challenged.
         </Text>
@@ -164,7 +167,7 @@ function RulesTab() {
         <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.accent, textTransform: "uppercase", marginBottom: 12 }}>
           The spirit of the game
         </Text>
-        <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted, fontStyle: "italic" }}>
+        <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted, fontStyle: "italic" }}>
           "MiA! rewards patience, punishes greed, and never forgets a good story. It's the game where the quietest player at the table can walk away with the win, where a ridiculous claim somehow goes unchallenged, and where someone inevitably says 'There's no way that's true' right before taking their fifth strike."{"\n\n"}
           THE DICE NEVER LIE.{"\n"}The players, however, are under no such obligation.
         </Text>
@@ -199,11 +202,11 @@ function LeaderRow({ row, index, isMe, showMiaCrown }: { row: LeaderRow; index: 
         borderWidth: isMe ? 1 : 0, borderColor: C.accent,
       }}
     >
-      <Text style={{ fontFamily: MONO, fontSize: 13, fontWeight: "700", color: index < 3 ? C.warn : C.fgFaint, width: 34 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 14, fontWeight: "700", color: index < 3 ? C.warn : C.fgFaint, width: 34 }}>
         {isMia ? "👑" : `#${index + 1}`}
       </Text>
       <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 15, fontWeight: "600", color: C.fg }} numberOfLines={1}>
+        <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "600", color: C.fg }} numberOfLines={1}>
           {isMe ? "You" : row.displayName}
         </Text>
         {isMia ? (
@@ -214,7 +217,7 @@ function LeaderRow({ row, index, isMe, showMiaCrown }: { row: LeaderRow; index: 
           <TierBadge trophies={row.trophies} />
         )}
       </View>
-      <Text style={{ fontFamily: MONO, fontSize: 15, fontWeight: "700", color: C.fg }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: "700", color: C.fg }}>
         {row.trophies}
       </Text>
     </View>
@@ -273,7 +276,7 @@ function FriendsView({ userId }: { userId: string }) {
           Your friend code
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontFamily: MONO, fontSize: 28, fontWeight: "700", color: C.fg, letterSpacing: 6 }}>{code ?? "—"}</Text>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 28, fontWeight: "700", color: C.fg, letterSpacing: 6 }}>{code ?? "—"}</Text>
           {Platform.OS === "web" && (
             <TouchableOpacity onPress={copyCode} style={{ borderWidth: 1, borderColor: C.border, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 14 }}>
               <Text style={{ fontFamily: MONO, fontSize: 12, color: C.accent }}>Copy</Text>
@@ -298,7 +301,7 @@ function FriendsView({ userId }: { userId: string }) {
           disabled={busy || input.trim().length < 4}
           style={{ backgroundColor: C.accent, borderRadius: 10, paddingHorizontal: 20, alignItems: "center", justifyContent: "center", opacity: busy || input.trim().length < 4 ? 0.5 : 1 }}
         >
-          {busy ? <ActivityIndicator color={C.onAccent} size="small" /> : <Text style={{ color: C.onAccent, fontWeight: "700", fontSize: 14 }}>Add</Text>}
+          {busy ? <ActivityIndicator color={C.onAccent} size="small" /> : <Text style={{ fontFamily: DISPLAY, color: C.onAccent, fontWeight: "700", fontSize: 14 }}>Add</Text>}
         </TouchableOpacity>
       </View>
       {notice && <Text style={{ fontFamily: MONO, fontSize: 12, color: C.fgMuted, marginBottom: 12 }}>{notice}</Text>}
@@ -311,7 +314,7 @@ function FriendsView({ userId }: { userId: string }) {
           </Text>
           {requests.map((req) => (
             <View key={req.id} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8 }}>
-              <Text style={{ flex: 1, fontSize: 15, color: C.fg }} numberOfLines={1}>{req.fromName}</Text>
+              <Text style={{ fontFamily: MONO, flex: 1, fontSize: 15, color: C.fg }} numberOfLines={1}>{req.fromName}</Text>
               <TouchableOpacity onPress={async () => { await acceptRequest(req.id); reload(); }} style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
                 <Text style={{ fontFamily: MONO, fontSize: 12, color: C.accent }}>Accept</Text>
               </TouchableOpacity>
@@ -383,7 +386,7 @@ function LeaderboardTab() {
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 4, color: C.accent, textTransform: "uppercase", marginBottom: 8 }}>
         {board === "global" ? "Global ladder" : "Your friends"}
       </Text>
-      <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 18 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 18 }}>
         Leaderboard
       </Text>
 
@@ -405,7 +408,7 @@ function LeaderboardTab() {
               <View style={{ flexDirection: "row", alignItems: "center" }}>
                 <View style={{ flex: 1 }}>
                   <TierBadge trophies={mine.trophies} size={12} />
-                  <Text style={{ fontSize: 30, fontWeight: "800", color: C.fg, letterSpacing: -1, marginTop: 6 }}>
+                  <Text style={{ fontFamily: DISPLAY, fontSize: 30, fontWeight: "700", color: C.fg, letterSpacing: -1, marginTop: 6 }}>
                     {mine.trophies} <Text style={{ fontSize: 15, fontWeight: "600", color: C.fgFaint }}>trophies</Text>
                   </Text>
                   <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, marginTop: 4 }}>
@@ -415,7 +418,7 @@ function LeaderboardTab() {
                 {myRank != null && (
                   <View style={{ alignItems: "center" }}>
                     <Text style={{ fontFamily: MONO, fontSize: 10, color: C.fgFaint, letterSpacing: 1 }}>RANK</Text>
-                    <Text style={{ fontSize: 26, fontWeight: "800", color: C.accent }}>#{myRank}</Text>
+                    <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.accent }}>#{myRank}</Text>
                   </View>
                 )}
               </View>
@@ -464,8 +467,9 @@ const SHOP_EMOTES: { itemId: string; emoji: string; label: string; price: string
   { itemId: "emote_target",  emoji: "🎯", label: "Called it", price: "$1.00" },
 ];
 
-// Display only — the charged price is supercup_* in catalog.ts
+// Display only — the charged prices are supercup_* / bundle_supercups in catalog.ts
 const SUPER_CUP_PRICE = "$1.99";
+const SUPER_CUP_BUNDLE_PRICE = "$7.99";
 
 // The in-game cup, as it sits on the felt
 function CupSwatch({ tint }: { tint: string }) {
@@ -473,7 +477,7 @@ function CupSwatch({ tint }: { tint: string }) {
     <View style={{ alignItems: "center", marginBottom: 12 }}>
       <CupArt tint={tint} scale={0.62} />
       {/* Ground shadow */}
-      <View style={{ width: 46, height: 5, borderRadius: 3, backgroundColor: "rgba(0,0,0,0.35)", marginTop: 1 }} />
+      <View style={{ width: 46, height: 5, borderRadius: 3, backgroundColor: C.groundShadow, marginTop: 1 }} />
     </View>
   );
 }
@@ -483,11 +487,11 @@ function BuyButton({ price, loading, onPress }: { price: string; loading?: boole
     <TouchableOpacity
       onPress={onPress}
       disabled={loading}
-      style={{ marginTop: 12, alignSelf: "stretch", backgroundColor: C.accent, borderRadius: 8, paddingVertical: 8, alignItems: "center", opacity: loading ? 0.7 : 1 }}
+      style={{ marginTop: 12, alignSelf: "stretch", backgroundColor: C.primary, borderRadius: 8, paddingVertical: 8, alignItems: "center", opacity: loading ? 0.7 : 1 }}
     >
       {loading
-        ? <ActivityIndicator color={C.onAccent} size="small" />
-        : <Text style={{ color: C.onAccent, fontWeight: "700", fontSize: 13 }}>{price}</Text>}
+        ? <ActivityIndicator color={C.onPrimary} size="small" />
+        : <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "700", fontSize: 14 }}>{price}</Text>}
     </TouchableOpacity>
   );
 }
@@ -496,6 +500,15 @@ function OwnedChip() {
   return (
     <View style={{ marginTop: 12, alignSelf: "stretch", borderWidth: 1, borderColor: C.success, borderRadius: 8, paddingVertical: 7, alignItems: "center" }}>
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 1, color: C.success }}>OWNED</Text>
+    </View>
+  );
+}
+
+// Shown instead of a buy button for cups sold only in the bundle
+function BundleOnlyChip() {
+  return (
+    <View style={{ marginTop: 12, alignSelf: "stretch", borderWidth: 1, borderColor: C.warn, borderRadius: 8, paddingVertical: 7, alignItems: "center" }}>
+      <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 1, color: C.warn }}>BUNDLE ONLY</Text>
     </View>
   );
 }
@@ -526,7 +539,7 @@ function ShopTab() {
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 4, color: C.warn, textTransform: "uppercase", marginBottom: 8 }}>
         Cups, powers & emotes
       </Text>
-      <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 20 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 20 }}>
         Shop
       </Text>
 
@@ -543,7 +556,7 @@ function ShopTab() {
             return (
               <View key={cup.name} style={{ width: "48%", marginBottom: 14, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 16, alignItems: "center" }}>
                 <CupSwatch tint={cup.tint} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: C.fg }}>{cup.name}</Text>
+                <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "600", color: C.fg }}>{cup.name}</Text>
                 {isOwned || !cup.price || !cup.itemId
                   ? <OwnedChip />
                   : <BuyButton price={cup.price} loading={busy === cup.itemId} onPress={() => buy(cup.itemId!)} />}
@@ -570,16 +583,30 @@ function ShopTab() {
             return (
               <View key={id} style={{ width: "48%", marginBottom: 14, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 16, alignItems: "center" }}>
                 <CupSwatch tint={SUPER_CUP_TINTS[id]} />
-                <Text style={{ fontSize: 15, fontWeight: "600", color: C.fg }}>{cup.name}</Text>
+                <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "600", color: C.fg }}>{cup.name}</Text>
                 <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.warn, textTransform: "uppercase", marginTop: 2 }}>{cup.title}</Text>
                 <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 16, textAlign: "center", marginTop: 6 }}>{cup.blurb}</Text>
                 <View style={{ flex: 1 }} />
                 {owned.has(itemId)
                   ? <OwnedChip />
-                  : <BuyButton price={SUPER_CUP_PRICE} loading={busy === itemId} onPress={() => buy(itemId)} />}
+                  : BUNDLE_ONLY_SUPER_CUPS.includes(id)
+                    ? <BundleOnlyChip />
+                    : <BuyButton price={SUPER_CUP_PRICE} loading={busy === itemId} onPress={() => buy(itemId)} />}
               </View>
             );
           })}
+        </View>
+        <View style={{ backgroundColor: C.surface, borderWidth: 1, borderColor: C.warn, borderRadius: 14, padding: 16, alignItems: "center" }}>
+          <View style={{ flexDirection: "row", justifyContent: "center", marginBottom: 4 }}>
+            {SUPER_CUP_IDS.map((id) => <CupArt key={id} tint={SUPER_CUP_TINTS[id]} scale={0.45} />)}
+          </View>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "600", color: C.fg }}>Super Cups Bundle</Text>
+          <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgMuted, lineHeight: 16, textAlign: "center", marginTop: 6 }}>
+            All six Super Cups, including the Gold Cup — only sold here.
+          </Text>
+          {ownsAllSuperCups(owned)
+            ? <OwnedChip />
+            : <BuyButton price={SUPER_CUP_BUNDLE_PRICE} loading={busy === SUPER_CUP_BUNDLE_ID} onPress={() => buy(SUPER_CUP_BUNDLE_ID)} />}
         </View>
       </Section>
 
@@ -590,7 +617,7 @@ function ShopTab() {
             return (
               <View key={em.itemId} style={{ width: "48%", marginBottom: 14, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 16, alignItems: "center" }}>
                 <Text style={{ fontSize: 34, marginBottom: 8 }}>{em.emoji}</Text>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: C.fg }}>{em.label}</Text>
+                <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "600", color: C.fg }}>{em.label}</Text>
                 {isOwned
                   ? <OwnedChip />
                   : <BuyButton price={em.price} loading={busy === em.itemId} onPress={() => buy(em.itemId)} />}
@@ -643,10 +670,10 @@ function AvatarPicker({ userId }: { userId: string }) {
           <SkullAvatar skull={avatar.skull} size={46} color={color} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: C.fg, fontSize: 15, marginBottom: 2 }}>
+          <Text style={{ fontFamily: MONO, color: C.fg, fontSize: 15, marginBottom: 2 }}>
             {profile?.avatar_skull ? "Your skull" : "Pick a skull"}
           </Text>
-          <Text style={{ color: C.fgFaint, fontSize: 12 }}>
+          <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 12 }}>
             Shown at your seat and next to your name.
           </Text>
         </View>
@@ -682,7 +709,7 @@ function AvatarPicker({ userId }: { userId: string }) {
               onPress={() => save({ avatar_skull: id })}
               style={{
                 width: cell, height: cell, borderRadius: 10,
-                backgroundColor: active ? "#0e2b2c" : C.surface2,
+                backgroundColor: active ? C.accentTint : C.surface2,
                 borderWidth: 1.5, borderColor: active ? C.accent : C.border,
                 alignItems: "center", justifyContent: "center",
               }}
@@ -702,7 +729,7 @@ function AvatarPicker({ userId }: { userId: string }) {
 
 // ── Settings tab ─────────────────────────────────────────────────
 function SettingsTab() {
-  const { user, profile, setProfile, emotesMuted, setEmotesMuted } = useStore();
+  const { user, profile, setProfile, emotesMuted, setEmotesMuted, palette, setPalette } = useStore();
   const [name, setName] = useState(profile?.display_name ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -730,7 +757,7 @@ function SettingsTab() {
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 4, color: C.accent, textTransform: "uppercase", marginBottom: 8 }}>
         Account
       </Text>
-      <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 32 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 32 }}>
         Settings
       </Text>
 
@@ -743,7 +770,7 @@ function SettingsTab() {
           style={{
             backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border,
             borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16,
-            color: C.fg, fontSize: 15, marginBottom: 10,
+            color: C.fg, fontFamily: MONO, fontSize: 15, marginBottom: 10,
           }}
           placeholderTextColor={C.fgFaint}
           value={name}
@@ -756,7 +783,7 @@ function SettingsTab() {
           onPress={handleSave}
           disabled={saving || !name.trim()}
           style={{
-            backgroundColor: saved ? "#0f2010" : C.surface,
+            backgroundColor: saved ? C.successTint : C.surface,
             borderWidth: 1,
             borderColor: saved ? C.success : C.border,
             borderRadius: 10, paddingVertical: 12, alignItems: "center",
@@ -787,7 +814,7 @@ function SettingsTab() {
           Email
         </Text>
         <View style={{ backgroundColor: C.surface, borderWidth: 1, borderColor: C.borderSoft, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16 }}>
-          <Text style={{ color: C.fgFaint, fontSize: 15 }}>{user?.email ?? "—"}</Text>
+          <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 15 }}>{user?.email ?? "—"}</Text>
         </View>
       </View>
 
@@ -804,17 +831,54 @@ function SettingsTab() {
           }}
         >
           <View style={{ flex: 1, paddingRight: 12 }}>
-            <Text style={{ color: C.fg, fontSize: 15, marginBottom: 2 }}>Mute emotes</Text>
-            <Text style={{ color: C.fgFaint, fontSize: 12 }}>
+            <Text style={{ fontFamily: MONO, color: C.fg, fontSize: 15, marginBottom: 2 }}>Mute emotes</Text>
+            <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 12 }}>
               Hide other players' taunts during games. Yours still send.
             </Text>
           </View>
           <Switch
             value={emotesMuted}
             onValueChange={setEmotesMuted}
-            trackColor={{ false: "#2a2a2a", true: C.accent }}
-            thumbColor="#f4f4f4"
+            trackColor={{ false: C.switchTrack, true: C.accent }}
+            thumbColor={C.switchThumb}
           />
+        </View>
+      </View>
+
+      {/* Color profile — swaps the whole UI palette (theme.ts PALETTES) */}
+      <View style={{ marginBottom: 40 }}>
+        <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 10 }}>
+          Appearance
+        </Text>
+        <View style={{ backgroundColor: C.surface, borderWidth: 1, borderColor: C.borderSoft, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16 }}>
+          <Text style={{ fontFamily: MONO, color: C.fg, fontSize: 15, marginBottom: 2 }}>
+            Color profile: {PALETTE_NAMES[palette]}
+          </Text>
+          <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 12, marginBottom: 12 }}>
+            Arcade is the dark table look. Classic is light paper and ink, like miadicegame.com.
+          </Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {PALETTE_IDS.map((id) => {
+              const on = id === palette;
+              return (
+                <TouchableOpacity
+                  key={id}
+                  onPress={() => setPalette(id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  style={{
+                    flex: 1, paddingVertical: 9, borderRadius: 999, alignItems: "center",
+                    backgroundColor: on ? C.accent : "transparent",
+                    borderWidth: 1, borderColor: on ? C.accent : C.border,
+                  }}
+                >
+                  <Text style={{ fontFamily: DISPLAY, fontSize: 14, fontWeight: "600", color: on ? C.onAccent : C.fgMuted }}>
+                    {PALETTE_NAMES[id]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       </View>
 
@@ -894,13 +958,14 @@ export default function PlayScreen() {
     busyRef.current = true;
     setJoinError(null);
     setLoading("join");
-    const { roomId, error } = await joinByCode(joinCode, user.id);
+    const { roomId, spectate, error } = await joinByCode(joinCode, user.id);
     busyRef.current = false;
     setLoading(null);
     if (error || !roomId) { setJoinError(error ?? "Room not found"); return; }
     setJoinModalVisible(false);
     setJoinCode("");
-    router.push(`/lobby/${roomId}` as never);
+    // A game that has already started: watch it
+    router.push((spectate ? `/game/${roomId}` : `/lobby/${roomId}`) as never);
   }
 
   function closeJoinModal() {
@@ -928,7 +993,7 @@ export default function PlayScreen() {
           paddingHorizontal: 24, paddingTop: 14, paddingBottom: 10,
           borderBottomWidth: 1, borderBottomColor: C.borderSoft,
         }}>
-          <View style={{ backgroundColor: "#fff", borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 }}>
+          <View style={{ backgroundColor: C.logoBadge, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 }}>
             <Image source={require("../../assets/mia-logo.png")} style={{ width: 52, height: 29, resizeMode: "contain" }} />
           </View>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, marginLeft: 16 }}>
@@ -948,7 +1013,7 @@ export default function PlayScreen() {
               );
             })()}
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.success }} />
-            <Text style={{ fontSize: 13, color: C.fgMuted }}>
+            <Text style={{ fontFamily: MONO, fontSize: 13, color: C.fgMuted }}>
               {profile?.display_name ?? "player"}
             </Text>
           </View>
@@ -973,15 +1038,15 @@ export default function PlayScreen() {
                 onPress={handleCreateGame}
                 disabled={!!loading}
                 style={{
-                  backgroundColor: C.accent, borderRadius: 14,
+                  backgroundColor: C.primary, borderRadius: 14,
                   padding: isWide ? 28 : 22, marginBottom: 12,
                   opacity: loading ? 0.65 : 1,
                 }}
               >
-                {loading === "create" ? <ActivityIndicator color={C.onAccent} /> : (
+                {loading === "create" ? <ActivityIndicator color={C.onPrimary} /> : (
                   <>
-                    <Text style={{ fontSize: isWide ? 22 : 20, fontWeight: "700", color: C.onAccent }}>Create Game</Text>
-                    <Text style={{ fontSize: 14, color: "rgba(255,255,255,0.7)", marginTop: 6 }}>
+                    <Text style={{ fontFamily: DISPLAY, fontSize: isWide ? 22 : 20, fontWeight: "700", color: C.onPrimary }}>Create Game</Text>
+                    <Text style={{ fontFamily: MONO, fontSize: 14, color: C.onPrimaryMuted, marginTop: 6 }}>
                       Start a private room and share a code with friends. Unranked.
                     </Text>
                   </>
@@ -996,8 +1061,8 @@ export default function PlayScreen() {
                   borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
                 }}
               >
-                <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Quick Match</Text>
-                <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Random open table. Classic or Super Cups.</Text>
+                <Text style={{ fontFamily: DISPLAY, fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Quick Match</Text>
+                <Text style={{ fontFamily: MONO, fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Random open table. Classic or Super Cups.</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1008,9 +1073,11 @@ export default function PlayScreen() {
                   borderRadius: 14, padding: isWide ? 22 : 18, opacity: loading ? 0.65 : 1,
                 }}
               >
-                <Text style={{ fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Join with Code</Text>
-                <Text style={{ fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Enter the 6-character room code</Text>
+                <Text style={{ fontFamily: DISPLAY, fontSize: 17, fontWeight: "600", color: C.secondary, marginBottom: 6 }}>Join with Code</Text>
+                <Text style={{ fontFamily: MONO, fontSize: 13, color: C.fgMuted, lineHeight: 19 }}>Enter the 6-character room code — or a started game's code to watch it</Text>
               </TouchableOpacity>
+
+              {user && <LiveGames userId={user.id} onOpenGame={(id) => router.push(`/game/${id}` as never)} />}
 
             </View>
           </View>
@@ -1030,15 +1097,15 @@ export default function PlayScreen() {
         animationType="fade"
         onRequestClose={() => { if (!loading) setModeModalVisible(false); }}
       >
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, backgroundColor: "rgba(0,0,0,0.75)" }}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, backgroundColor: C.scrim }}>
           <View style={{ width: "100%", maxWidth: 440, backgroundColor: C.surface, borderRadius: 20, padding: 28, borderWidth: 1, borderColor: C.border }}>
             <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.secondary, textTransform: "uppercase", marginBottom: 10 }}>
               Quick Match
             </Text>
-            <Text style={{ fontSize: 22, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 6 }}>
+            <Text style={{ fontFamily: DISPLAY, fontSize: 22, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 6 }}>
               Pick a mode
             </Text>
-            <Text style={{ fontSize: 14, color: C.fgMuted, marginBottom: 22 }}>
+            <Text style={{ fontFamily: MONO, fontSize: 14, color: C.fgMuted, marginBottom: 22 }}>
               Each mode has its own pool of open tables.
             </Text>
 
@@ -1057,7 +1124,7 @@ export default function PlayScreen() {
                   {busy ? <ActivityIndicator color={m.color} /> : (
                     <>
                       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-                        <Text style={{ fontSize: 16, fontWeight: "600", color: C.fg }}>{m.label}</Text>
+                        <Text style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: "600", color: C.fg }}>{m.label}</Text>
                         <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: m.color, textTransform: "uppercase" }}>
                           {m.ranked ? "Ranked" : "Unranked"}
                         </Text>
@@ -1074,7 +1141,7 @@ export default function PlayScreen() {
               disabled={!!loading}
               style={{ marginTop: 6, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingVertical: 13, alignItems: "center" }}
             >
-              <Text style={{ color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1082,15 +1149,15 @@ export default function PlayScreen() {
 
       {/* ── Join modal ── */}
       <Modal visible={joinModalVisible} transparent animationType="fade" onRequestClose={closeJoinModal}>
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, backgroundColor: "rgba(0,0,0,0.75)" }}>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, backgroundColor: C.scrim }}>
           <View style={{ width: "100%", maxWidth: 440, backgroundColor: C.surface, borderRadius: 20, padding: 28, borderWidth: 1, borderColor: C.border }}>
             <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.accent, textTransform: "uppercase", marginBottom: 10 }}>
               Join Game
             </Text>
-            <Text style={{ fontSize: 22, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 6 }}>
+            <Text style={{ fontFamily: DISPLAY, fontSize: 22, fontWeight: "700", color: C.fg, letterSpacing: -0.5, marginBottom: 6 }}>
               Enter table code
             </Text>
-            <Text style={{ fontSize: 14, color: C.fgMuted, marginBottom: 22 }}>
+            <Text style={{ fontFamily: MONO, fontSize: 14, color: C.fgMuted, marginBottom: 22 }}>
               The 6-character code from your host.
             </Text>
 
@@ -1099,7 +1166,7 @@ export default function PlayScreen() {
                 backgroundColor: C.bg, borderWidth: 2,
                 borderColor: joinCode.length === 6 ? C.accent : C.border,
                 borderRadius: 12, paddingVertical: 14, color: C.fg,
-                fontSize: 30, fontFamily: MONO, fontWeight: "700",
+                fontSize: 30, fontFamily: DISPLAY, fontWeight: "700",
                 textAlign: "center", letterSpacing: 10,
                 marginBottom: joinError ? 8 : 16,
               }}
@@ -1124,15 +1191,15 @@ export default function PlayScreen() {
                 disabled={loading === "join"}
                 style={{ flex: 1, backgroundColor: C.surface2, borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingVertical: 13, alignItems: "center" }}
               >
-                <Text style={{ color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>
+                <Text style={{ fontFamily: DISPLAY, color: C.fgMuted, fontWeight: "500", fontSize: 14 }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleJoinByCode}
                 disabled={joinCode.length !== 6 || loading === "join"}
-                style={{ flex: 1, backgroundColor: joinCode.length === 6 ? C.accent : C.surface2, borderRadius: 10, paddingVertical: 13, alignItems: "center", opacity: joinCode.length !== 6 ? 0.5 : 1 }}
+                style={{ flex: 1, backgroundColor: joinCode.length === 6 ? C.primary : C.surface2, borderRadius: 10, paddingVertical: 13, alignItems: "center", opacity: joinCode.length !== 6 ? 0.5 : 1 }}
               >
-                {loading === "join" ? <ActivityIndicator color={C.onAccent} /> : (
-                  <Text style={{ color: joinCode.length === 6 ? C.onAccent : C.fgFaint, fontWeight: "600", fontSize: 14 }}>Join</Text>
+                {loading === "join" ? <ActivityIndicator color={C.onPrimary} /> : (
+                  <Text style={{ fontFamily: DISPLAY, color: joinCode.length === 6 ? C.onPrimary : C.fgFaint, fontWeight: "600", fontSize: 14 }}>Join</Text>
                 )}
               </TouchableOpacity>
             </View>

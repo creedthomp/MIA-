@@ -10,7 +10,8 @@ import Animated, {
   withDelay,
   Easing,
 } from "react-native-reanimated";
-import { DiceCup, CUP_W } from "./DiceCup";
+import { DiceCup, CUP_W, CUP_HEADROOM } from "./DiceCup";
+import { CUP_ART_H } from "./CupArt";
 import { Die } from "./Die";
 import { TableFelt } from "./TableFelt";
 import { TableSideSign } from "./TableSideSign";
@@ -25,11 +26,18 @@ import { DEFAULT_TABLE_LOOK, type TableStyleId } from "@/utils/tableLook";
 import { COLORS, FONT, TABLE_STYLES } from "@/theme";
 
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 const C = COLORS;
 
 const REVEAL_DIE = 32;
 const LAMP_SPILL = 120; // how far the lamp's glow reaches past the rail
 const LOGO_ASPECT = 442 / 754; // assets/mia-logo-mark.png
+// The call printed in the table center
+const CALL_W = 140;
+const CALL_H = 54;
+// The cup's top edge sits this far above its pad (cupStyle + DiceCup layout)
+const CUP_TOP_FROM_PAD = 78;
+const CENTER_GAP = 4;
 
 interface GameTable2Props {
   players: TablePlayer[]; // in turn order
@@ -82,7 +90,12 @@ export function GameTable2({
   const logoW = Math.min(170, Ry * 1.1);
 
   const n = players.length;
-  const myIdx = Math.max(0, players.findIndex((p) => p.id === myId));
+  // Me at the bottom; a spectator anchors on a fixed player instead (the turn
+  // order rotates each round, so its first seat would spin the table)
+  const anchorId = players.some((p) => p.id === myId)
+    ? myId
+    : players.reduce((min, p) => (p.id < min ? p.id : min), players[0]?.id ?? "");
+  const myIdx = Math.max(0, players.findIndex((p) => p.id === anchorId));
 
   // Seat angles — me at the bottom, others clockwise by turn order.
   // Side and bottom seats hug the rail (poker-app style); only the top
@@ -113,6 +126,23 @@ export function GameTable2({
 
   const currentSeat = seatMap[currentId ?? ""] ?? null;
   const pad = currentSeat ? padFor(currentSeat.angle) : { x: cx, y: cy };
+
+  // Top of a block centered on the felt (logo, call), pushed clear of
+  // the cup when the cup's pad overlaps the center — e.g. your own pad on a
+  // phone — but kept on the felt
+  function clearOfCup(blockW: number, blockH: number): number {
+    const top = cy - blockH / 2;
+    if (!currentSeat || Math.abs(pad.x - cx) >= (CUP_W + blockW) / 2) return top;
+    const cupTop = pad.y - CUP_TOP_FROM_PAD;
+    const cupBottom = cupTop + CUP_ART_H;
+    if (top + blockH <= cupTop || top >= cupBottom) return top;
+    return pad.y >= cy
+      ? Math.max(cy - Ry + 6, cupTop - CENTER_GAP - blockH)
+      : Math.min(cy + Ry - 6 - blockH, cupBottom + CENTER_GAP);
+  }
+  const logoH = logoW * LOGO_ASPECT;
+  const logoTop = clearOfCup(logoW, logoH);
+  const callTop = clearOfCup(CALL_W, CALL_H);
 
   // Cup travel
   const cupX = useSharedValue(cx);
@@ -166,7 +196,7 @@ export function GameTable2({
   const cupStyle = useAnimatedStyle(() => ({
     position: "absolute",
     left: cupX.value - (CUP_W + 20) / 2,
-    top: cupY.value - 86,
+    top: cupY.value - 86 - CUP_HEADROOM,
     zIndex: 15,
     transform: [
       { translateY: revealLift.value + revealShiftY.value },
@@ -215,7 +245,7 @@ export function GameTable2({
           top: cy - Ry - RAIL,
           borderRadius: Ry + RAIL,
           backgroundColor: TABLE_STYLES[tableStyle].rail,
-          shadowColor: "#000",
+          shadowColor: C.shadow,
           shadowOffset: { width: 0, height: 14 },
           shadowOpacity: 0.6,
           shadowRadius: 26,
@@ -233,41 +263,49 @@ export function GameTable2({
         />
       </View>
 
-      {/* Logo printed into the felt, under the call */}
-      <Image
-        source={require("@/assets/mia-logo-mark.png")}
-        style={{
-          position: "absolute",
-          left: cx - logoW / 2,
-          top: cy - logoW * LOGO_ASPECT / 2,
-          width: logoW,
-          height: logoW * LOGO_ASPECT,
-          tintColor: TABLE_STYLES[tableStyle].print,
-          opacity: 0.55, // quieter than the slogans so the call reads on top
-        }}
-        resizeMode="contain"
-      />
-
-      {/* Center — the call to beat */}
-      <View
-        style={{
-          position: "absolute",
-          left: cx - 80,
-          top: cy - 26,
-          width: 160,
-          alignItems: "center",
-        }}
-        pointerEvents="none"
-      >
-        <Text style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 3, color: C.fgFaint, textTransform: "uppercase" }}>
-          {callValue != null ? "Current call" : "Open table"}
+      {/* Center of the felt: the MiA! logo on an open table; once a call is up,
+          the call takes its place, printed into the cloth like the slogans
+          (who made it shows on the chip over their seat) */}
+      {callValue == null ? (
+        <Image
+          source={require("@/assets/mia-logo-mark.png")}
+          style={{
+            position: "absolute",
+            left: cx - logoW / 2,
+            top: logoTop,
+            width: logoW,
+            height: logoH,
+            tintColor: C.onFelt,
+            opacity: 0.9,
+          }}
+          resizeMode="contain"
+        />
+      ) : (
+        <Text
+          style={{
+            position: "absolute",
+            left: cx - CALL_W / 2,
+            top: callTop,
+            width: CALL_W,
+            height: CALL_H,
+            textAlign: "center",
+            fontFamily: DISPLAY,
+            fontSize: 48,
+            lineHeight: CALL_H,
+            fontWeight: "700",
+            color: C.onFelt,
+            opacity: 0.8,
+            // pressed into the cloth rather than floating on it
+            textShadowColor: C.shadow,
+            textShadowOffset: { width: 0, height: 1 },
+            textShadowRadius: 2,
+            zIndex: 11,
+          }}
+          pointerEvents="none"
+        >
+          {formatDeclaration(callValue)}
         </Text>
-        {callValue != null && (
-          <Text style={{ fontFamily: MONO, fontSize: 30, fontWeight: "700", color: C.fg, marginTop: 2 }}>
-            {formatDeclaration(callValue)}
-          </Text>
-        )}
-      </View>
+      )}
 
       {/* Cup pad marker at the current player's spot */}
       {currentId && (
@@ -279,9 +317,7 @@ export function GameTable2({
             width: 84,
             height: 84,
             borderRadius: 42,
-            backgroundColor: "rgba(0,0,0,0.25)",
-            borderWidth: 1,
-            borderColor: "rgba(255,255,255,0.03)",
+            backgroundColor: C.groundShadow,
           }}
           pointerEvents="none"
         />

@@ -35,19 +35,26 @@ Deno.serve(async (req: Request) => {
     const userId = session.metadata?.userId;
     const itemId = session.metadata?.itemId;
 
-    // Only grant items that exist in the server catalog
-    if (userId && itemId && CATALOG[itemId]) {
+    // Only grant paid items that exist in the server catalog and can be bought
+    // on their own (a bundle-only cup arrives only through its bundle — this
+    // also covers a checkout opened before it went bundle-only)
+    const item = itemId ? CATALOG[itemId] : undefined;
+    if (session.payment_status === "paid" && userId && itemId && item && !item.bundleOnly) {
       const supabaseAdmin = createClient(
         Deno.env.get("SUPABASE_URL") ?? "",
         Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
       );
-      // Idempotent — a duplicate webhook delivery is a no-op
-      await supabaseAdmin
+      // A bundle grants each of its items
+      const itemIds = item.grants ?? [itemId];
+      // Idempotent — a duplicate webhook delivery (or an already-owned cup) is a no-op
+      const { error } = await supabaseAdmin
         .from("entitlements")
         .upsert(
-          { user_id: userId, item_id: itemId, source: "stripe" },
+          itemIds.map((id) => ({ user_id: userId, item_id: id, source: "stripe" })),
           { onConflict: "user_id,item_id", ignoreDuplicates: true },
         );
+      // A failed grant answers 500 so Stripe delivers the event again
+      if (error) return new Response(`Grant failed: ${error.message}`, { status: 500 });
     }
   }
 

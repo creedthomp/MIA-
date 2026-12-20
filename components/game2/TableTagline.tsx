@@ -3,7 +3,7 @@ import { NeonSign } from "./NeonSign";
 import { NEON_STYLE, fitSign } from "./signText";
 import { pickTableLine } from "./tableLines";
 
-import { NEON_SIGNS } from "@/theme";
+import { NEON_SIGNS, neonCore } from "@/theme";
 
 const MAX_W = 420;
 const MAX_H = 110;
@@ -20,7 +20,7 @@ export function TableTagline({ seed }: { seed: string }) {
   if (!fit) return null;
   return (
     <View style={{ alignItems: "center" }} pointerEvents="none">
-      <NeonSign fit={fit} ink={color.glow} core={color.core} rotate={-2} flicker />
+      <NeonSign fit={fit} ink={color.glow} core={neonCore(color)} rotate={-2} flicker />
     </View>
   );
 }

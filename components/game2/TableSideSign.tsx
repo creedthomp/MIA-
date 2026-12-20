@@ -3,7 +3,7 @@ import { NeonSign } from "./NeonSign";
 import { NEON_SIDE_STYLE, fitSign } from "./signText";
 import { pickTableLine } from "./tableLines";
 
-import { NEON_SIGNS } from "@/theme";
+import { NEON_SIGNS, neonCore } from "@/theme";
 
 const GLOW_ROOM = 60; // NeonSign's 26px wash each side, plus room for the tilt
 const MAX_H = 240;
@@ -33,7 +33,7 @@ export function TableSideSign({ seed, column, centerY }: TableSideSignProps) {
         transform: [{ translateY: -(fit.h / 2 + 26) }],
       }}
     >
-      <NeonSign fit={fit} ink={color.glow} core={color.core} rotate={-2} flicker />
+      <NeonSign fit={fit} ink={color.glow} core={neonCore(color)} rotate={-2} flicker />
     </View>
   );
 }

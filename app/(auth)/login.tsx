@@ -17,10 +17,11 @@ import Animated, { useSharedValue, useAnimatedStyle, withRepeat, withTiming, wit
 import { supabase } from "@/services/supabase";
 import { GOOGLE_AUTH_ENABLED, signInWithGoogle } from "@/services/authService";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, DICE, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 function friendlyError(msg: string): string {
   const m = msg.toLowerCase();
@@ -62,14 +63,14 @@ function FloatDie({ floatAmount, floatDuration, floatDelay = 0, staticRotate = 0
 // ── Left brand panel ──────────────────────────────────────────
 function BrandPanel() {
   return (
-    <View style={{ flex: 1, backgroundColor: C.feltA, alignItems: "center", justifyContent: "center", padding: 60 }}>
+    <View style={{ flex: 1, backgroundColor: C.panel, alignItems: "center", justifyContent: "center", padding: 60 }}>
 
       {/* Real logo in white badge */}
       <View style={{
-        backgroundColor: "#ffffff",
+        backgroundColor: C.logoBadge,
         borderRadius: 20, padding: 18,
         marginBottom: 44,
-        shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
+        shadowColor: C.shadow, shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
       }}>
         <Image
           source={require("../../assets/mia-logo.png")}
@@ -80,54 +81,54 @@ function BrandPanel() {
       {/* Stacked dice art — decorative */}
       <View style={{ flexDirection: "row", gap: 14, marginBottom: 44, alignItems: "flex-end" }}>
         {/* Die showing 6 */}
-        <FloatDie floatAmount={4} floatDuration={1100} floatDelay={0} staticRotate={-8} rockDir={-1} style={{ width: 56, height: 56, borderRadius: 10, backgroundColor: "#141414", borderWidth: 1, borderColor: "#2a2a2a", justifyContent: "space-between", padding: 9 }}>
+        <FloatDie floatAmount={4} floatDuration={1100} floatDelay={0} staticRotate={-8} rockDir={-1} style={{ width: 56, height: 56, borderRadius: 10, backgroundColor: DICE.graphite, borderWidth: 1, borderColor: DICE.graphiteEdge, justifyContent: "space-between", padding: 9 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
-            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4" }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
+            <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip }} />
           </View>
         </FloatDie>
 
         {/* Die showing 5 */}
-        <FloatDie floatAmount={5} floatDuration={950} floatDelay={200} staticRotate={5} rockDir={1} style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: "#141414", borderWidth: 1, borderColor: "#2a2a2a", padding: 10 }}>
+        <FloatDie floatAmount={5} floatDuration={950} floatDelay={200} staticRotate={5} rockDir={1} style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: DICE.graphite, borderWidth: 1, borderColor: DICE.graphiteEdge, padding: 10 }}>
           <View style={{ flex: 1, justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#f4f4f4" }} />
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#f4f4f4" }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DICE.graphitePip }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DICE.graphitePip }} />
             </View>
             <View style={{ alignItems: "center" }}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#f4f4f4" }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DICE.graphitePip }} />
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#f4f4f4" }} />
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#f4f4f4" }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DICE.graphitePip }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: DICE.graphitePip }} />
             </View>
           </View>
         </FloatDie>
 
         {/* Die showing 1 — white */}
-        <FloatDie floatAmount={6} floatDuration={1050} floatDelay={450} staticRotate={-3} rockDir={-1} style={{ width: 80, height: 80, borderRadius: 14, backgroundColor: "#efefef", alignItems: "center", justifyContent: "center" }}>
-          <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: "#141414" }} />
+        <FloatDie floatAmount={6} floatDuration={1050} floatDelay={450} staticRotate={-3} rockDir={-1} style={{ width: 80, height: 80, borderRadius: 14, backgroundColor: DICE.ivory, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: DICE.ivoryPip }} />
         </FloatDie>
 
         {/* Die showing 2 — small dark, rotated */}
-        <FloatDie floatAmount={3} floatDuration={900} floatDelay={650} staticRotate={12} rockDir={1} style={{ width: 52, height: 52, borderRadius: 9, backgroundColor: "#1a1a1a", borderWidth: 1, borderColor: "#2a2a2a", position: "relative" }}>
-          <View style={{ position: "absolute", width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4", top: 10, left: 10 }} />
-          <View style={{ position: "absolute", width: 9, height: 9, borderRadius: 4.5, backgroundColor: "#f4f4f4", bottom: 10, right: 10 }} />
+        <FloatDie floatAmount={3} floatDuration={900} floatDelay={650} staticRotate={12} rockDir={1} style={{ width: 52, height: 52, borderRadius: 9, backgroundColor: DICE.graphite, borderWidth: 1, borderColor: DICE.graphiteEdge, position: "relative" }}>
+          <View style={{ position: "absolute", width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip, top: 10, left: 10 }} />
+          <View style={{ position: "absolute", width: 9, height: 9, borderRadius: 4.5, backgroundColor: DICE.graphitePip, bottom: 10, right: 10 }} />
         </FloatDie>
       </View>
 
       <Text style={{ fontFamily: MONO, fontSize: 11, letterSpacing: 5, textTransform: "uppercase", color: C.accent, marginBottom: 14 }}>
         The dice bluffing game
       </Text>
-      <Text style={{ fontSize: 28, fontWeight: "700", letterSpacing: -1, textAlign: "center", lineHeight: 34 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 28, fontWeight: "700", letterSpacing: -1, textAlign: "center", lineHeight: 34 }}>
         <Text style={{ color: C.accent }}>Roll.</Text> <Text style={{ color: C.secondary }}>Bluff.</Text> <Text style={{ color: C.warn }}>Win.</Text>
       </Text>
     </View>
@@ -172,10 +173,10 @@ function LoginForm({ compact }: { compact?: boolean }) {
 
   return (
     <View style={{ width: "100%", maxWidth: 360 }}>
-      <Text style={{ fontSize: compact ? 26 : 32, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
+      <Text style={{ fontFamily: DISPLAY, fontSize: compact ? 26 : 32, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
         Welcome back.
       </Text>
-      <Text style={{ fontSize: 15, color: C.fgMuted, marginBottom: 36 }}>
+      <Text style={{ fontFamily: MONO, fontSize: 15, color: C.fgMuted, marginBottom: 36 }}>
         Sign in to your account.
       </Text>
 
@@ -185,7 +186,7 @@ function LoginForm({ compact }: { compact?: boolean }) {
             Email
           </Text>
           <TextInput
-            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontSize: 15 }}
+            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontFamily: MONO, fontSize: 15 }}
             placeholder="you@example.com"
             placeholderTextColor={C.fgFaint}
             keyboardType="email-address"
@@ -201,7 +202,7 @@ function LoginForm({ compact }: { compact?: boolean }) {
             Password
           </Text>
           <TextInput
-            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontSize: 15 }}
+            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontFamily: MONO, fontSize: 15 }}
             placeholder="••••••••"
             placeholderTextColor={C.fgFaint}
             secureTextEntry
@@ -227,10 +228,10 @@ function LoginForm({ compact }: { compact?: boolean }) {
       <TouchableOpacity
         onPress={handleLogin}
         disabled={loading}
-        style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: loading ? 0.7 : 1 }}
+        style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: loading ? 0.7 : 1 }}
       >
-        {loading ? <ActivityIndicator color={C.onAccent} /> : (
-          <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Sign in</Text>
+        {loading ? <ActivityIndicator color={C.onPrimary} /> : (
+          <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Sign in</Text>
         )}
       </TouchableOpacity>
 
@@ -256,7 +257,7 @@ function LoginForm({ compact }: { compact?: boolean }) {
             {googleLoading ? <ActivityIndicator color={C.secondary} /> : (
               <>
                 <Ionicons name="logo-google" size={17} color={C.secondary} />
-                <Text style={{ color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
+                <Text style={{ fontFamily: DISPLAY, color: C.secondary, fontWeight: "600", fontSize: 14 }}>Continue with Google</Text>
               </>
             )}
           </TouchableOpacity>
@@ -309,7 +310,7 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Logo badge on mobile */}
-          <View style={{ backgroundColor: "#ffffff", borderRadius: 14, padding: 12, marginBottom: 32 }}>
+          <View style={{ backgroundColor: C.logoBadge, borderRadius: 14, padding: 12, marginBottom: 32 }}>
             <Image
               source={require("../../assets/mia-logo.png")}
               style={{ width: 100, height: 56, resizeMode: "contain" }}

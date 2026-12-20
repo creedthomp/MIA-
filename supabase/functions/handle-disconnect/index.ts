@@ -34,7 +34,8 @@ Deno.serve(async (req: Request) => {
       throw new Error("Missing required fields: roomId, disconnectedUserId");
     }
 
-    // The host reports dropped players; anyone can report themselves leaving
+    // Players report only themselves walking out. A dropped connection isn't
+    // reported at all: that seat just runs out its turn clocks.
     const { data: roomRow, error: roomError } = await supabaseAdmin
       .from("rooms")
       .select(`host_id, ${TURN_COLUMNS}`)
@@ -43,8 +44,8 @@ Deno.serve(async (req: Request) => {
 
     if (roomError || !roomRow) throw new Error("Room not found");
     const room = roomRow as TurnRoom & { host_id: string };
-    if (room.host_id !== user.id && disconnectedUserId !== user.id) {
-      throw new Error("Only the host can report disconnections");
+    if (disconnectedUserId !== user.id) {
+      throw new Error("You can only leave the table yourself");
     }
     if (room.status !== "active") throw new Error("Game is not active");
 

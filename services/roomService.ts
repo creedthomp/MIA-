@@ -49,10 +49,18 @@ export async function createRoom(
   return { roomId, code, error: null };
 }
 
+// joinByCode's answer: a seat (the lobby, or back to your game), or a game
+// that has already started, which you can watch
+export interface JoinResult {
+  roomId: string | null;
+  spectate?: boolean;
+  error: string | null;
+}
+
 export async function joinByCode(
   code: string,
   userId: string
-): Promise<{ roomId: string | null; error: string | null }> {
+): Promise<JoinResult> {
   const { data: room, error: roomError } = await supabase
     .from("rooms")
     .select("id, status, max_players")
@@ -71,7 +79,8 @@ export async function joinByCode(
     .maybeSingle();
 
   if (existing && room.status !== "finished") return { roomId: room.id, error: null };
-  if (room.status !== "lobby") return { roomId: null, error: "Game has already started" };
+  if (room.status === "active") return { roomId: room.id, spectate: true, error: null };
+  if (room.status !== "lobby") return { roomId: null, error: "That game is over" };
 
   const { count } = await supabase
     .from("room_players")
@@ -190,4 +199,73 @@ export async function startGame(
     .eq("status", "lobby");
 
   return { error: error?.message ?? null };
+}
+
+// A game counts as live while its turn clock keeps moving. A table everyone
+// walked away from stops (no one is left to report the clock), so after this
+// long it drops off the hub.
+const LIVE_GAME_MS = 10 * 60_000;
+// Your own seat stays offered for much longer: if the whole table walked away
+// the clock stopped with them, and coming back starts it again
+const MY_GAME_MS = 24 * 60 * 60_000;
+
+export interface LiveTable {
+  roomId: string;
+  type: string;
+  players: string[]; // display names, seat order
+}
+
+function isRecent(turnStartedAt: string | null, withinMs: number): boolean {
+  return turnStartedAt != null && Date.now() - Date.parse(turnStartedAt) < withinMs;
+}
+
+// The game you're still playing, if any — to get back to the table after a
+// dropped connection or a closed tab
+export async function fetchMyLiveGame(userId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("room_players")
+    .select("room_id, rooms!inner(status, turn_started_at)")
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .eq("rooms.status", "active");
+
+  const live = (data ?? []).filter((r) => isRecent(r.rooms.turn_started_at, MY_GAME_MS));
+  live.sort((a, b) => Date.parse(b.rooms.turn_started_at!) - Date.parse(a.rooms.turn_started_at!));
+  return live[0]?.room_id ?? null;
+}
+
+// Quick Match games in play right now, to watch. Private rooms aren't listed —
+// those are watched by entering their code.
+export async function fetchLiveTables(userId: string, limit = 5): Promise<LiveTable[]> {
+  const { data: rooms } = await supabase
+    .from("rooms")
+    .select("id, type, turn_started_at")
+    .eq("status", "active")
+    .in("type", ["quickmatch", "quickmatch_super"])
+    .gte("turn_started_at", new Date(Date.now() - LIVE_GAME_MS).toISOString())
+    .order("turn_started_at", { ascending: false })
+    .limit(limit + 1);
+  if (!rooms?.length) return [];
+
+  const { data: seats } = await supabase
+    .from("room_players")
+    .select("room_id, user_id, turn_order")
+    .in("room_id", rooms.map((r) => r.id))
+    .order("turn_order");
+  if (!seats) return [];
+
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, display_name")
+    .in("id", [...new Set(seats.map((s) => s.user_id))]);
+  const nameOf = (id: string) => profiles?.find((p) => p.id === id)?.display_name ?? "Player";
+
+  return rooms
+    .filter((r) => !seats.some((s) => s.room_id === r.id && s.user_id === userId))
+    .slice(0, limit)
+    .map((r) => ({
+      roomId: r.id,
+      type: r.type,
+      players: seats.filter((s) => s.room_id === r.id).map((s) => nameOf(s.user_id)),
+    }));
 }

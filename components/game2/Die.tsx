@@ -1,6 +1,10 @@
 import { View } from "react-native";
 import type { DieValue } from "@/types/game";
 
+import { COLORS, DICE } from "@/theme";
+
+const C = COLORS;
+
 // 3×3 grid positions: [TL, TC, TR, ML, MC, MR, BL, BC, BR]
 const DOT_POSITIONS: Record<DieValue, number[]> = {
   1: [4],
@@ -29,12 +33,12 @@ export function Die({ value, size = 56, variant = "ivory" }: DieProps) {
       style={{
         width: size,
         height: size,
-        backgroundColor: ivory ? "#f7f6f2" : "#17181c",
+        backgroundColor: ivory ? DICE.ivory : DICE.graphite,
         borderRadius: radius,
         borderWidth: 1,
-        borderColor: ivory ? "#dcdad2" : "#2c2d33",
+        borderColor: ivory ? DICE.ivoryEdge : DICE.graphiteEdge,
         overflow: "hidden",
-        shadowColor: "#000",
+        shadowColor: C.shadow,
         shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.45,
         shadowRadius: 5,
@@ -47,7 +51,7 @@ export function Die({ value, size = 56, variant = "ivory" }: DieProps) {
           position: "absolute",
           top: 0, left: 0, right: 0,
           height: Math.round(size * 0.34),
-          backgroundColor: ivory ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.04)",
+          backgroundColor: ivory ? DICE.ivoryShine : DICE.graphiteShine,
           borderTopLeftRadius: radius,
           borderTopRightRadius: radius,
         }}
@@ -66,7 +70,7 @@ export function Die({ value, size = 56, variant = "ivory" }: DieProps) {
                         width: dotSize,
                         height: dotSize,
                         borderRadius: dotSize / 2,
-                        backgroundColor: ivory ? "#191b20" : "#e9e7e0",
+                        backgroundColor: ivory ? DICE.ivoryPip : DICE.graphitePip,
                       }}
                     />
                   )}

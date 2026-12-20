@@ -7,6 +7,7 @@ import { COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 // Landing page for the confirmation email (supabase/templates/confirmation.html).
 // Verifying the token signs the player in; the auth guard then takes them to /play.
@@ -29,17 +30,17 @@ export default function ConfirmScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {failed ? (
         <View style={{ width: "100%", maxWidth: 360 }}>
-          <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
             That link didn't work.
           </Text>
-          <Text style={{ fontSize: 15, color: C.fgMuted, lineHeight: 22, marginBottom: 28 }}>
+          <Text style={{ fontFamily: MONO, fontSize: 15, color: C.fgMuted, lineHeight: 22, marginBottom: 28 }}>
             It may have expired or already been used. If you've confirmed before, just log in.
           </Text>
           <TouchableOpacity
             onPress={() => router.replace("/(auth)/login" as never)}
-            style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 14, alignItems: "center" }}
+            style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center" }}
           >
-            <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Go to log in</Text>
+            <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Go to log in</Text>
           </TouchableOpacity>
         </View>
       ) : (

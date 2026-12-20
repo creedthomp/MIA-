@@ -46,6 +46,7 @@ import { COLORS, CUP_COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 // How long the table reveal plays before the verdict card appears
 const VERDICT_DELAY_MS = 2600;
@@ -65,6 +66,14 @@ const ROUND_STALL_MS = 5000;
 const CHALLENGE_STALL_MS = 8000;
 // A timeout report that never reached the server is tried again after this
 const TIMEOUT_RETRY_MS = 3000;
+// Broadcasts are fire-and-forget, so one lost on a flaky connection leaves the
+// table showing a turn the server has moved past. The server's turn is checked
+// on this beat; a mismatch that outlasts WATCHDOG_STRIKES beats (so it isn't a
+// broadcast still in flight) means we missed something, and we resync.
+const WATCHDOG_MS = 4000;
+const WATCHDOG_STRIKES = 2;
+// Loading the table retries reads that fail (flaky network) on this backoff
+const LOAD_RETRY_MAX_MS = 8000;
 
 // Edge function response shape (superset of the broadcast payload)
 interface ChallengeResult {
@@ -161,15 +170,25 @@ export default function GameScreen() {
   // Turn clock: the turn already reported as overdue, and a pending retry
   const timeoutReportedRef = useRef<number | null>(null);
   const timeoutRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const wasOfflineRef = useRef(false);
+  // Starts "offline" so the first SUBSCRIBED also reads the server: a
+  // broadcast sent before the channel was up is otherwise lost
+  const wasOfflineRef = useRef(true);
+  // False once we've left the game — late async reads mustn't write to the store
+  const liveRef = useRef(true);
   // Who opens the next round — from resolve-challenge, used by the challenger
   const nextStarterRef = useRef<string | null>(null);
+  // The last player who walked out (their elimination needs no second notice)
+  const leftUserIdRef = useRef<string | null>(null);
+  // "You're out" card — the eliminated player can put it away and just watch
+  const [outCardDismissed, setOutCardDismissed] = useState(false);
 
   const myPlayer = gamePlayers.find((p) => p.userId === user?.id);
   const currentPlayer = gamePlayers.find((p) => p.userId === currentTurnUserId);
   const winner = gamePlayers.find((p) => p.userId === winnerId);
   const isMyTurn = currentTurnUserId === user?.id;
   const amIActive = myPlayer?.isActive ?? false;
+  // Seated: dealt into this game (still in, or knocked out). Otherwise a spectator.
+  const isSeated = myPlayer != null;
   const canPullIt = isMyTurn && currentDeclaration != null && previousTurnUserId != null;
   // Blue Cup: declaring without having rolled
   const isPassing = phase === "my_turn_declare" && myActualRoll == null;
@@ -189,31 +208,40 @@ export default function GameScreen() {
   useEffect(() => {
     if (!roomId || !user) return;
     const userId = user.id;
+    let cancelled = false;
+    liveRef.current = true;
 
-    async function setup() {
-      const { data: room } = await supabase
+    // A failed read on a flaky connection is retried, never treated as "no
+    // such game" — only a room that really isn't there sends you back
+    async function loadTable(): Promise<"ok" | "gone" | "retry"> {
+      const { data: room, error: roomError } = await supabase
         .from("rooms")
-        .select("host_id, type, table_style, cup_color, super_cups, current_turn_user_id")
+        .select("type, table_style, cup_color, super_cups")
         .eq("id", roomId)
         .single();
 
-      if (!room) { goBack(); return; }
-      setTableLookState(resolveTableLook(room));
-      const isHost = room.host_id === userId;
-      isRankedRef.current = isRanked(room.type);
-      isQuickMatchRef.current = isQuickMatch(room.type);
+      if (roomError?.code === "PGRST116") return "gone"; // no such room
+      if (!room) return "retry";
 
-      const { data: rp } = await supabase
+      const { data: rp, error: rpError } = await supabase
         .from("room_players")
         .select("user_id, lives, turn_order, is_active")
         .eq("room_id", roomId);
 
-      if (!rp?.length) { goBack(); return; }
+      if (rpError || !rp) return "retry";
+      if (!rp.length) return "gone";
 
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from("profiles")
         .select("id, display_name, avatar_skull, avatar_tint")
         .in("id", rp.map((p) => p.user_id));
+
+      if (profilesError) return "retry";
+      if (cancelled) return "ok";
+
+      setTableLookState(resolveTableLook(room));
+      isRankedRef.current = isRanked(room.type);
+      isQuickMatchRef.current = isQuickMatch(room.type);
 
       const players: Player[] = rp.map((p) => {
         const profile = profiles?.find((pr) => pr.id === p.user_id);
@@ -232,7 +260,7 @@ export default function GameScreen() {
       fetchIsMia(userId).then(setIsMia);
       if (room.super_cups) fetchEntitlements().then((e) => setMyCups(ownedSuperCups(e)));
 
-      await subscribeToGame(
+      subscribeToGame(
         roomId,
         (event) => { applyBroadcastEvent(event, userId); },
         (isConnected) => {
@@ -241,17 +269,28 @@ export default function GameScreen() {
           if (isConnected && wasOfflineRef.current) resyncFromServer();
           wasOfflineRef.current = !isConnected;
         },
-        { myUserId: userId, isHost, onPlayerLeft: reportLeft },
       );
 
       // The server deals the seats and picks the opener when the room goes
       // active (20240019), so a fresh game and a rejoin both load from it
       await resyncFromServer();
+      return "ok";
+    }
+
+    async function setup() {
+      for (let attempt = 0; !cancelled; attempt++) {
+        const result = await loadTable();
+        if (result === "ok") return;
+        if (result === "gone") { if (!cancelled) goBack(); return; }
+        await new Promise((r) => setTimeout(r, Math.min(LOAD_RETRY_MAX_MS, 1000 * 2 ** attempt)));
+      }
     }
 
     setup();
 
     return () => {
+      cancelled = true;
+      liveRef.current = false;
       if (verdictTimerRef.current) clearTimeout(verdictTimerRef.current);
       if (verdictAutoRef.current) clearTimeout(verdictAutoRef.current);
       for (const t of Object.values(emoteTimersRef.current)) clearTimeout(t);
@@ -286,6 +325,7 @@ export default function GameScreen() {
         const { userId } = lastEvent.payload;
         const isMe = userId === user?.id;
         const name = gamePlayers.find((p) => p.userId === userId)?.displayName ?? "Someone";
+        if (lastEvent.type === "PLAYER_LEFT") leftUserIdRef.current = userId;
         showTableNotice(
           lastEvent.type === "PLAYER_LEFT"
             ? `${name} left the table`
@@ -340,10 +380,13 @@ export default function GameScreen() {
       }
 
       case "LIFE_LOST": {
-        const userId = lastEvent.payload?.userId as string | undefined;
-        if (userId) {
-          setFlashUserId(userId);
-          setTimeout(() => setFlashUserId(null), 800);
+        const { userId, isEliminated } = lastEvent.payload;
+        setFlashUserId(userId);
+        setTimeout(() => setFlashUserId(null), 800);
+        // A walk-out already got its "left the table" notice
+        if (isEliminated && leftUserIdRef.current !== userId) {
+          const name = gamePlayers.find((p) => p.userId === userId)?.displayName ?? "Someone";
+          showTableNotice(userId === user?.id ? "You're out of the game" : `${name} is out of the game`);
         }
         break;
       }
@@ -383,6 +426,9 @@ export default function GameScreen() {
     }
   }, [lastEvent]);
 
+  // The cup goes down whenever it changes hands — a peek never carries over
+  useEffect(() => { setPeeking(false); }, [currentTurnUserId]);
+
   // Turn clock — ticks while someone is on it; past zero, every client at the
   // table reports the turn (the player on the clock may have walked off).
   // The server checks its own clock, and only the first report lands.
@@ -399,7 +445,8 @@ export default function GameScreen() {
   }, [clockLive]);
 
   useEffect(() => {
-    if (!clockLive || turnStartedAt == null) return;
+    // Spectators watch the clock; only players at the table report it
+    if (!clockLive || turnStartedAt == null || !isSeated) return;
     if (timeoutReportedRef.current === turnStartedAt || !isTurnOverdue(turnStartedAt, now)) return;
     timeoutReportedRef.current = turnStartedAt;
     reportTimeout();
@@ -417,6 +464,37 @@ export default function GameScreen() {
     const id = setTimeout(() => { resyncFromServer(); }, ms);
     return () => clearTimeout(id);
   }, [phase, revealData]);
+
+  // Mid-turn watchdog (see WATCHDOG_MS). Between rounds and during a
+  // challenge the stall timers above cover it, and the server legitimately
+  // runs ahead of the reveal, so those phases are skipped.
+  useEffect(() => {
+    if (loading || !roomId) return;
+    let strikes = 0;
+    let stopped = false;
+    const id = setInterval(async () => {
+      const before = useStore.getState();
+      const midTurn = before.phase === "my_turn_pre_roll" || before.phase === "my_turn_declare" || before.phase === "others_turn";
+      if (!midTurn || revealDataRef.current) { strikes = 0; return; }
+      const { data: room } = await supabase
+        .from("rooms")
+        .select("status, current_turn_user_id, current_declaration")
+        .eq("id", roomId)
+        .single();
+      if (stopped || !room) return;
+      const local = useStore.getState();
+      const behind =
+        room.status !== "active" ||
+        room.current_turn_user_id !== local.currentTurnUserId ||
+        room.current_declaration !== local.currentDeclaration;
+      strikes = behind ? strikes + 1 : 0;
+      if (strikes >= WATCHDOG_STRIKES) {
+        strikes = 0;
+        resyncFromServer();
+      }
+    }, WATCHDOG_MS);
+    return () => { stopped = true; clearInterval(id); };
+  }, [loading, roomId]);
 
   // Back from a locked phone or another app/tab: the game may have moved on
   useEffect(() => {
@@ -467,15 +545,18 @@ export default function GameScreen() {
         .select("user_id, lives, is_active, turn_order")
         .eq("room_id", roomId),
     ]);
-    if (!room || !rp) return;
+    if (!liveRef.current || !room || !rp) return;
 
     const players = rp.map((p) => ({ userId: p.user_id, lives: p.lives, isActive: p.is_active }));
     const active = rp.filter((p) => p.is_active).sort((a, b) => a.turn_order - b.turn_order);
 
     if (room.status !== "active") {
       syncFromServer({ players, turn: null }, user.id);
-      if (room.status === "finished" && active.length === 1 && useStore.getState().phase !== "game_over") {
-        applyBroadcastEvent({ type: "GAME_OVER", payload: { winnerUserId: active[0].user_id } }, user.id);
+      // A spectator can't read a finished game's seats: the winner may be
+      // unknown to them ("Someone wins"), but the game still ends on screen
+      const winnerUserId = active.length === 1 ? active[0].user_id : rp.length === 0 ? "" : null;
+      if (room.status === "finished" && winnerUserId != null && useStore.getState().phase !== "game_over") {
+        applyBroadcastEvent({ type: "GAME_OVER", payload: { winnerUserId } }, user.id);
       }
       return;
     }
@@ -493,8 +574,10 @@ export default function GameScreen() {
       },
     }, user.id);
     if (revealDataRef.current) resetRoundPresentation();
+    // A report still pending for this turn must be allowed to go again
     if (timeoutRetryRef.current) clearTimeout(timeoutRetryRef.current);
     timeoutRetryRef.current = null;
+    timeoutReportedRef.current = null;
     const startedAt = room.turn_started_at ? Date.parse(room.turn_started_at) : Date.now();
     setTurnStartedAt(Math.min(startedAt, Date.now()));
   }
@@ -541,8 +624,8 @@ export default function GameScreen() {
     await finishRoundAfterExit(winnerUserId, nextStarterUserId);
   }
 
-  // A player is out of the game for leaving: the host reports dropped players
-  // (presence), and a player walking out reports themselves.
+  // Walking out of the table puts you out of the game (handle-disconnect).
+  // A dropped connection doesn't: that seat just runs out its turn clocks.
   async function reportLeft(leftUserId: string) {
     if (!roomId) return;
     const { data, error } = await invokeFunction("handle-disconnect", {
@@ -572,7 +655,6 @@ export default function GameScreen() {
     if (amIActive && phase !== "game_over") setLeaveConfirm(true);
     else goBack();
   }
-
   // After a web refresh there's no history to go back to
   function goBack() {
     if (router.canGoBack()) router.back();
@@ -621,10 +703,12 @@ export default function GameScreen() {
     setIsRolling(false);
     if (!roll) { actionBusyRef.current = false; return; }
 
-    // Brief settle pause before showing the declare input
+    // Brief settle pause, then the cup tips up to show you your dice (tap the
+    // cup or dice to cover them again)
     await new Promise<void>((r) => setTimeout(r, 200));
     actionBusyRef.current = false;
     setMyRoll(roll);
+    if (useStore.getState().phase === "my_turn_declare") setPeeking(true);
   }
 
   // Spends a Super Cup server-side. null = refused (error shown).
@@ -879,7 +963,7 @@ export default function GameScreen() {
         <View
           style={{
             position: "absolute", top: 0, bottom: 0, left: 0, right: 0,
-            backgroundColor: "rgba(0,0,0,0.92)",
+            backgroundColor: C.scrim,
             alignItems: "center", justifyContent: "center", zIndex: 300,
             paddingHorizontal: 24,
           }}
@@ -888,14 +972,14 @@ export default function GameScreen() {
             style={{
               backgroundColor: C.card, borderRadius: 22, padding: 32,
               width: "100%", maxWidth: 380, alignItems: "center",
-              borderWidth: 1, borderColor: "#22242a",
+              borderWidth: 1, borderColor: C.border,
             }}
           >
-            <Text style={{ fontSize: 48, marginBottom: 10 }}>🏆</Text>
+            <Text style={{ fontFamily: DISPLAY, fontSize: 48, marginBottom: 10 }}>🏆</Text>
             <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.fgFaint, textTransform: "uppercase", marginBottom: 8 }}>
               Game over
             </Text>
-            <Text style={{ color: C.fg, fontSize: 26, fontWeight: "800", letterSpacing: -0.5, marginBottom: 6, textAlign: "center" }}>
+            <Text style={{ fontFamily: DISPLAY, color: C.fg, fontSize: 26, fontWeight: "700", letterSpacing: -0.5, marginBottom: 6, textAlign: "center" }}>
               {winner?.userId === user?.id ? "You win." : `${winner?.displayName ?? "Someone"} wins.`}
             </Text>
             <Text style={{ fontFamily: MONO, color: C.fgMuted, fontSize: 12, marginBottom: 22 }}>
@@ -912,7 +996,7 @@ export default function GameScreen() {
                   const added = friendAdded.has(p.userId);
                   return (
                     <View key={p.userId} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 7 }}>
-                      <Text style={{ flex: 1, color: C.fg, fontSize: 14 }} numberOfLines={1}>{p.displayName}</Text>
+                      <Text style={{ fontFamily: DISPLAY, flex: 1, color: C.fg, fontSize: 14 }} numberOfLines={1}>{p.displayName}</Text>
                       <TouchableOpacity
                         disabled={added}
                         onPress={async () => {
@@ -931,10 +1015,10 @@ export default function GameScreen() {
             )}
 
             <TouchableOpacity
-              style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 40, alignSelf: "stretch", alignItems: "center" }}
+              style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 40, alignSelf: "stretch", alignItems: "center" }}
               onPress={goBack}
             >
-              <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Back to Lobby</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Back to Lobby</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -960,7 +1044,7 @@ export default function GameScreen() {
           >
             <Ionicons name="arrow-back" size={20} color={C.fg} />
           </TouchableOpacity>
-          <View style={{ backgroundColor: "#ffffff", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3, marginRight: 10 }}>
+          <View style={{ backgroundColor: C.logoBadge, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3, marginRight: 10 }}>
             <Image
               source={require("../../assets/mia-logo.png")}
               style={{ width: 38, height: 21, resizeMode: "contain" }}
@@ -972,51 +1056,54 @@ export default function GameScreen() {
           {!amIActive && phase !== "game_over" && (
             <View
               style={{
-                backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
+                backgroundColor: C.surface, borderWidth: 1, borderColor: isSeated ? C.danger : C.border,
                 borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4,
               }}
             >
-              <Text style={{ fontFamily: MONO, color: C.fgMuted, fontSize: 10, letterSpacing: 1 }}>SPECTATING</Text>
+              <Text style={{ fontFamily: MONO, color: isSeated ? C.danger : C.fgMuted, fontSize: 10, letterSpacing: 1, fontWeight: "700" }}>
+                {isSeated ? "OUT · WATCHING" : "SPECTATING"}
+              </Text>
             </View>
           )}
         </View>
       </SafeAreaView>
 
-      {/* ── Reconnecting banner ── */}
-      {!connected && (
-        <View
-          style={{
-            backgroundColor: C.accent,
-            paddingVertical: 6,
-            paddingHorizontal: 16,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-          }}
-        >
-          <ActivityIndicator size="small" color="#fff" />
-          <Text style={{ color: "#fff", fontFamily: MONO, fontSize: 12, fontWeight: "600" }}>
-            Reconnecting…
-          </Text>
-        </View>
-      )}
-
-      {/* ── Leave / time-out banner ── */}
-      {tableNotice && (
+      {/* ── Table + its floating banners ── */}
+      <View>
+        {/* Banners float over the top of the table instead of pushing it down,
+            so the seats never jump when one comes and goes */}
         <View
           pointerEvents="none"
-          style={{
-            alignSelf: "center", marginTop: 6, marginHorizontal: 20,
-            backgroundColor: C.surface, borderWidth: 1, borderColor: C.danger,
-            borderRadius: 999, paddingVertical: 7, paddingHorizontal: 16,
-          }}
+          style={{ position: "absolute", top: 6, left: 0, right: 0, alignItems: "center", gap: 6, zIndex: 60 }}
         >
-          <Text style={{ fontFamily: MONO, color: C.danger, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 }}>
-            {tableNotice}
-          </Text>
+          {!connected && (
+            <View
+              style={{
+                backgroundColor: C.accent, borderRadius: 999,
+                paddingVertical: 6, paddingHorizontal: 14,
+                flexDirection: "row", alignItems: "center", gap: 8,
+              }}
+            >
+              <ActivityIndicator size="small" color={C.onAccent} />
+              <Text style={{ color: C.onAccent, fontFamily: MONO, fontSize: 12, fontWeight: "600" }}>
+                Reconnecting…
+              </Text>
+            </View>
+          )}
+          {tableNotice && (
+            <View
+              style={{
+                marginHorizontal: 20,
+                backgroundColor: C.surface, borderWidth: 1, borderColor: C.danger,
+                borderRadius: 999, paddingVertical: 7, paddingHorizontal: 16,
+              }}
+            >
+              <Text style={{ fontFamily: MONO, color: C.danger, fontSize: 12, fontWeight: "700", letterSpacing: 0.5 }}>
+                {tableNotice}
+              </Text>
+            </View>
+          )}
         </View>
-      )}
 
       {/* ── Leave confirmation ── */}
       <ConfirmDialog
@@ -1034,8 +1121,6 @@ export default function GameScreen() {
         onCancel={() => setLeaveConfirm(false)}
       />
 
-      {/* ── Table ── */}
-      <View>
         <GameTable2
           players={tablePlayers}
           myId={user?.id ?? ""}
@@ -1054,7 +1139,8 @@ export default function GameScreen() {
           signSeed={roomId ?? ""}
           emotes={activeEmotes}
         />
-        <EmotePicker onSend={sendEmote} bonusIds={isMia ? ["crown"] : undefined} />
+        {/* Emotes pop from your seat, so spectators don't get the tray */}
+        {isSeated && <EmotePicker onSend={sendEmote} bonusIds={isMia ? ["crown"] : undefined} />}
       </View>
 
       {/* ── Declaration input — right below the table ── */}
@@ -1079,7 +1165,7 @@ export default function GameScreen() {
                         backgroundColor: selected ? C.surface2 : C.surface,
                       }}
                     >
-                      <Text style={{ color: C.fg, fontSize: 13, fontWeight: selected ? "700" : "400" }}>
+                      <Text style={{ fontFamily: MONO, color: C.fg, fontSize: 13, fontWeight: selected ? "700" : "400" }}>
                         {p.displayName} · {p.lives}♥
                       </Text>
                     </TouchableOpacity>
@@ -1132,16 +1218,60 @@ export default function GameScreen() {
           </Text>
         )}
 
-        {/* Spectator */}
-        {!amIActive && phase !== "game_over" && (
+        {/* Knocked out — say so plainly, then let them watch or go */}
+        {isSeated && !amIActive && phase !== "game_over" && !outCardDismissed && (
           <View
             style={{
-              backgroundColor: C.surface, borderRadius: 14, padding: 16,
-              alignItems: "center", borderWidth: 1, borderColor: "#1d1f24",
+              backgroundColor: C.surface, borderRadius: 14, padding: 18,
+              alignItems: "center", borderWidth: 1.5, borderColor: C.danger,
             }}
           >
-            <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 12 }}>
-              Eliminated — watching the table
+            <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.danger, textTransform: "uppercase", fontWeight: "700" }}>
+              Eliminated
+            </Text>
+            <Text style={{ fontFamily: DISPLAY, color: C.fg, fontSize: 20, fontWeight: "700", marginTop: 4 }}>
+              You're out of this one.
+            </Text>
+            <Text style={{ fontFamily: MONO, color: C.fgMuted, fontSize: 12, marginTop: 4, textAlign: "center" }}>
+              Stick around to see who takes it, or head back.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14, alignSelf: "stretch" }}>
+              <TouchableOpacity
+                onPress={() => setOutCardDismissed(true)}
+                style={{ flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center", backgroundColor: C.primary }}
+              >
+                <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "700", fontSize: 14 }}>Keep watching</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={goBack}
+                style={{ flex: 1, borderRadius: 12, paddingVertical: 12, alignItems: "center", borderWidth: 1.5, borderColor: C.secondary }}
+              >
+                <Text style={{ fontFamily: DISPLAY, color: C.secondary, fontWeight: "700", fontSize: 14 }}>Leave table</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Watching — knocked out (card put away) or a spectator */}
+        {(!isSeated || (!amIActive && outCardDismissed)) && phase !== "game_over" && (
+          <View
+            style={{
+              backgroundColor: C.surface, borderRadius: 14, padding: 14,
+              alignItems: "center", borderWidth: 1, borderColor: C.border,
+            }}
+          >
+            <Text style={{ fontFamily: MONO, color: C.fgMuted, fontSize: 12 }}>
+              {currentPlayer ? (
+                <>
+                  Watching — cup is with{" "}
+                  <Text style={{ color: C.fg, fontWeight: "700" }}>{currentPlayer.displayName}</Text>
+                  {secondsLeft != null && (
+                    <Text style={{ color: secondsLeft <= CLOCK_WARN_SECONDS ? C.danger : C.fgMuted, fontWeight: "700" }}>
+                      {"  "}{secondsLeft}s
+                    </Text>
+                  )}
+                </>
+              ) : "Watching the table"}
             </Text>
           </View>
         )}
@@ -1168,7 +1298,7 @@ export default function GameScreen() {
           <View
             style={{
               backgroundColor: C.surface, borderRadius: 14, padding: 14,
-              alignItems: "center", borderWidth: 1, borderColor: "#1d1f24",
+              alignItems: "center", borderWidth: 1, borderColor: C.border,
             }}
           >
             <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 12 }}>
@@ -1216,19 +1346,19 @@ export default function GameScreen() {
                   }}
                   onPress={handlePullIt}
                 >
-                  <Text style={{ color: C.danger, fontWeight: "700", fontSize: 15 }}>Pull It</Text>
+                  <Text style={{ fontFamily: DISPLAY, color: C.danger, fontWeight: "700", fontSize: 15 }}>Pull It</Text>
                   <Text style={{ fontFamily: MONO, color: C.fgFaint, fontSize: 9, marginTop: 2 }}>call the bluff</Text>
                 </TouchableOpacity>
               )}
               <TouchableOpacity
                 style={{
                   flex: 1, borderRadius: 14, paddingVertical: 16,
-                  alignItems: "center", backgroundColor: C.accent,
+                  alignItems: "center", backgroundColor: C.primary,
                 }}
                 onPress={() => handleRoll()}
               >
-                <Text style={{ color: C.onAccent, fontWeight: "700", fontSize: 15 }}>Roll</Text>
-                <Text style={{ fontFamily: MONO, color: "rgba(255,255,255,0.6)", fontSize: 9, marginTop: 2 }}>
+                <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "700", fontSize: 15 }}>Roll</Text>
+                <Text style={{ fontFamily: MONO, color: C.onPrimaryMuted, fontSize: 9, marginTop: 2 }}>
                   {currentDeclaration != null ? `then meet or beat ${formatDeclaration(currentDeclaration)}` : "open the round"}
                 </Text>
               </TouchableOpacity>

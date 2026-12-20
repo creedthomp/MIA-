@@ -21,12 +21,15 @@ import Animated, {
   runOnJS,
 } from "react-native-reanimated";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useStore } from "@/services/store";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, DICE, FONT, PALETTE_NAMES } from "@/theme";
 
 // ── Design tokens ──────────────────────────────────────────────
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 // ───────────────────────────────────────────────────────────────
 
 // ── Interactive die ───────────────────────────────────────────
@@ -131,8 +134,8 @@ function HoverDie({
       style={[
         {
           width: size, height: size, borderRadius: r,
-          backgroundColor: dark ? "#1a1a1a" : "#efefef",
-          ...(dark ? { borderWidth: 1, borderColor: "#2a2a2a" } : {}),
+          backgroundColor: dark ? DICE.graphite : DICE.ivory,
+          borderWidth: 1, borderColor: dark ? DICE.graphiteEdge : DICE.ivoryEdge,
         },
         outerStyle,
         animStyle,
@@ -160,8 +163,8 @@ function HeroDice({ size }: { size: number }) {
         floatAmount={5} floatDuration={1000}
         rotateDir={1}
       >
-        <View style={{ position: "absolute", width: dot, height: dot, borderRadius: dot / 2, backgroundColor: "#f4f4f4", top: dotO, left: dotO }} />
-        <View style={{ position: "absolute", width: dot, height: dot, borderRadius: dot / 2, backgroundColor: "#f4f4f4", bottom: dotO, right: dotO }} />
+        <View style={{ position: "absolute", width: dot, height: dot, borderRadius: dot / 2, backgroundColor: DICE.graphitePip, top: dotO, left: dotO }} />
+        <View style={{ position: "absolute", width: dot, height: dot, borderRadius: dot / 2, backgroundColor: DICE.graphitePip, bottom: dotO, right: dotO }} />
       </HoverDie>
 
       {/* Light die — shows 1 */}
@@ -174,7 +177,7 @@ function HeroDice({ size }: { size: number }) {
         <View style={{
           position: "absolute",
           width: dot, height: dot, borderRadius: dot / 2,
-          backgroundColor: "#141414",
+          backgroundColor: DICE.ivoryPip,
           top: (size - dot) / 2, left: (size - dot) / 2,
         }} />
       </HoverDie>
@@ -194,9 +197,9 @@ function StepCard({ n, title, desc, color, flex }: { n: string; title: string; d
   return (
     <View style={{ ...(flex ? { flex: 1 } : {}), backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 28, overflow: "hidden" }}>
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, backgroundColor: color }} />
-      <Text style={{ fontFamily: MONO, fontSize: 13, fontWeight: "700", color }}>{n}</Text>
-      <Text style={{ fontWeight: "600", fontSize: 20, color: C.fg, marginTop: 14, marginBottom: 10 }}>{title}</Text>
-      <Text style={{ fontSize: 15, lineHeight: 24, color: C.fgMuted }}>{desc}</Text>
+      <Text style={{ fontFamily: DISPLAY, fontSize: 14, fontWeight: "700", color }}>{n}</Text>
+      <Text style={{ fontFamily: DISPLAY, fontWeight: "600", fontSize: 20, color: C.fg, marginTop: 14, marginBottom: 10 }}>{title}</Text>
+      <Text style={{ fontFamily: MONO, fontSize: 15, lineHeight: 24, color: C.fgMuted }}>{desc}</Text>
     </View>
   );
 }
@@ -205,8 +208,8 @@ function StepCard({ n, title, desc, color, flex }: { n: string; title: string; d
 function FeatureCard({ title, desc, flex }: { title: string; desc: string; flex?: boolean }) {
   return (
     <View style={{ ...(flex ? { flex: 1 } : {}), borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 28 }}>
-      <Text style={{ fontWeight: "600", fontSize: 18, color: C.fg, marginBottom: 8 }}>{title}</Text>
-      <Text style={{ fontSize: 14, lineHeight: 23, color: C.fgMuted }}>{desc}</Text>
+      <Text style={{ fontFamily: DISPLAY, fontWeight: "600", fontSize: 18, color: C.fg, marginBottom: 8 }}>{title}</Text>
+      <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 23, color: C.fgMuted }}>{desc}</Text>
     </View>
   );
 }
@@ -222,7 +225,7 @@ function TableMockup() {
   return (
     <View style={{ borderRadius: 18, overflow: "hidden", backgroundColor: C.surface, borderWidth: 1, borderColor: C.border }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 14, paddingHorizontal: 22, borderBottomWidth: 1, borderBottomColor: C.borderSoft }}>
-        <Text style={{ fontFamily: MONO, fontSize: 14, fontWeight: "700", color: C.fg, letterSpacing: 2 }}>MiA!</Text>
+        <Text style={{ fontFamily: DISPLAY, fontSize: 15, fontWeight: "700", color: C.fg, letterSpacing: 2 }}>MiA!</Text>
         <View style={{ flexDirection: "row", gap: 16 }}>
           <Text style={{ fontFamily: MONO, fontSize: 11, color: C.fgFaint, letterSpacing: 1 }}>ROUND 07</Text>
           <Text style={{ fontFamily: MONO, fontSize: 11, color: C.accent, letterSpacing: 1 }}>GAME ON</Text>
@@ -235,38 +238,38 @@ function TableMockup() {
             <View key={p.i} style={{ alignItems: "center", gap: 5 }}>
               <View style={{
                 width: 40, height: 40, borderRadius: 20,
-                backgroundColor: "#2a2e32", alignItems: "center", justifyContent: "center",
-                ...(p.active ? { borderWidth: 2, borderColor: C.accent } : {}),
+                backgroundColor: C.feltSeat, alignItems: "center", justifyContent: "center",
+                ...(p.active ? { borderWidth: 2, borderColor: C.feltAccent } : {}),
               }}>
-                <Text style={{ color: p.active ? "#fff" : "#cfd3d6", fontWeight: "700", fontSize: 13 }}>{p.i}</Text>
+                <Text style={{ fontFamily: DISPLAY, color: p.active ? C.onFelt : C.onFeltMuted, fontWeight: "700", fontSize: 13 }}>{p.i}</Text>
               </View>
-              <Text style={{ fontFamily: MONO, fontSize: 9, color: p.active ? C.accent : "#9aa0a4" }}>{p.label}</Text>
+              <Text style={{ fontFamily: MONO, fontSize: 9, color: p.active ? C.feltAccent : C.onFeltFaint }}>{p.label}</Text>
             </View>
           ))}
         </View>
 
         <View style={{ alignItems: "center" }}>
-          <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 5, color: "#8a9096", textTransform: "uppercase" }}>Priya claims</Text>
-          <Text style={{ fontSize: 52, fontWeight: "700", color: "#f2f4f6", letterSpacing: -2, marginTop: 2 }}>5·4</Text>
+          <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 5, color: C.onFeltFaint, textTransform: "uppercase" }}>Priya claims</Text>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 52, fontWeight: "700", color: C.onFelt, letterSpacing: -2, marginTop: 2 }}>5·4</Text>
         </View>
 
         <View style={{ position: "absolute", bottom: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 22, width: "100%" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 2, color: C.accent, textTransform: "uppercase" }}>Your roll</Text>
-            <View style={{ width: 34, height: 34, borderRadius: 8, backgroundColor: "#1a1a1a", position: "relative" }}>
-              <View style={{ position: "absolute", width: 7, height: 7, borderRadius: 3.5, backgroundColor: "#f4f4f4", top: 7, left: 7 }} />
-              <View style={{ position: "absolute", width: 7, height: 7, borderRadius: 3.5, backgroundColor: "#f4f4f4", bottom: 7, right: 7 }} />
+            <Text style={{ fontFamily: MONO, fontSize: 9, letterSpacing: 2, color: C.feltAccent, textTransform: "uppercase" }}>Your roll</Text>
+            <View style={{ width: 34, height: 34, borderRadius: 8, backgroundColor: DICE.graphite, position: "relative" }}>
+              <View style={{ position: "absolute", width: 7, height: 7, borderRadius: 3.5, backgroundColor: DICE.graphitePip, top: 7, left: 7 }} />
+              <View style={{ position: "absolute", width: 7, height: 7, borderRadius: 3.5, backgroundColor: DICE.graphitePip, bottom: 7, right: 7 }} />
             </View>
-            <View style={{ width: 34, height: 34, borderRadius: 8, backgroundColor: "#f0f0f0", alignItems: "center", justifyContent: "center" }}>
-              <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: "#141414" }} />
+            <View style={{ width: 34, height: 34, borderRadius: 8, backgroundColor: DICE.ivory, alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: DICE.ivoryPip }} />
             </View>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface2 }}>
-              <Text style={{ color: C.fg, fontWeight: "500", fontSize: 12 }}>Believe</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.fg, fontWeight: "500", fontSize: 12 }}>Believe</Text>
             </View>
             <View style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: C.danger }}>
-              <Text style={{ color: "#fff", fontWeight: "600", fontSize: 12 }}>Call bluff</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.onAccent, fontWeight: "600", fontSize: 12 }}>Call bluff</Text>
             </View>
           </View>
         </View>
@@ -276,10 +279,11 @@ function TableMockup() {
 }
 
 // ── Screen ────────────────────────────────────────────────────
+// Colors are getters so they're read at render (the palette toggle mutates COLORS)
 const STEPS = [
-  { n: "01", title: "Roll in secret",   desc: "Shake both dice under the cup. Only you see the result — everyone else sees the cup.", color: COLORS.accent },
-  { n: "02", title: "Claim higher",     desc: "Announce a roll higher than the last player. Tell the truth… or lie through your teeth.", color: COLORS.secondary },
-  { n: "03", title: "Call the bluff",   desc: "Doubt them? Lift the cup. Wrong and you take a strike — right and they do. Five strikes and you're out.", color: COLORS.warn },
+  { n: "01", title: "Roll in secret",   desc: "Shake both dice under the cup. Only you see the result — everyone else sees the cup.", get color() { return C.accent; } },
+  { n: "02", title: "Claim higher",     desc: "Announce a roll higher than the last player. Tell the truth… or lie through your teeth.", get color() { return C.secondary; } },
+  { n: "03", title: "Call the bluff",   desc: "Doubt them? Pull It and lift the cup. Wrong and you take 1 strike — right and they take 1. Five strikes and you're out.", get color() { return C.warn; } },
 ];
 
 const FEATURES = [
@@ -290,6 +294,8 @@ const FEATURES = [
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { palette, setPalette } = useStore();
+  const nextPalette = palette === "arcade" ? "classic" : "arcade";
   const { width } = useWindowDimensions();
   const isWide = width >= 820;
   const pad = isWide ? 40 : 24;
@@ -319,7 +325,7 @@ export default function HomeScreen() {
           backgroundColor: C.bg,
         }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 28 }}>
-            <View style={{ backgroundColor: "#fff", borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 }}>
+            <View style={{ backgroundColor: C.logoBadge, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 }}>
               <Image source={require("../../assets/mia-logo.png")} style={{ width: 52, height: 29, resizeMode: "contain" }} />
             </View>
             {isWide && (
@@ -331,14 +337,22 @@ export default function HomeScreen() {
             )}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <TouchableOpacity
+              onPress={() => setPalette(nextPalette)}
+              accessibilityRole="button"
+              accessibilityLabel={`Color profile: ${PALETTE_NAMES[palette]}. Switch to ${PALETTE_NAMES[nextPalette]}`}
+              style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: C.border, alignItems: "center", justifyContent: "center" }}
+            >
+              <Ionicons name="contrast-outline" size={17} color={C.fg} />
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => router.push("/(auth)/login" as never)}>
               <Text style={{ fontFamily: MONO, fontSize: 13, fontWeight: "500", color: C.fg }}>Log in</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => router.push("/(auth)/signup" as never)}
-              style={{ backgroundColor: C.accent, paddingVertical: 9, paddingHorizontal: 18, borderRadius: 8 }}
+              style={{ backgroundColor: C.primary, paddingVertical: 9, paddingHorizontal: 18, borderRadius: 8 }}
             >
-              <Text style={{ fontFamily: MONO, fontSize: 13, fontWeight: "600", color: C.onAccent }}>Sign up</Text>
+              <Text style={{ fontFamily: DISPLAY, fontSize: 14, fontWeight: "600", color: C.onPrimary }}>Sign up</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -356,24 +370,25 @@ export default function HomeScreen() {
               gap: isWide ? 40 : 0,
             }}>
               <View style={{ flex: isWide ? 1.05 : undefined }}>
-                <View style={{ backgroundColor: "#fff", borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7, alignSelf: "flex-start", marginBottom: 24 }}>
+                <View style={{ backgroundColor: C.logoBadge, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7, alignSelf: "flex-start", marginBottom: 24 }}>
                   <Image source={require("../../assets/mia-logo.png")} style={{ width: 88, height: 49, resizeMode: "contain" }} />
                 </View>
                 <Text style={{ fontFamily: MONO, fontSize: 12, letterSpacing: 4, textTransform: "uppercase", color: C.accent }}>
                   The dice bluffing game
                 </Text>
                 <Text style={{
+                  fontFamily: DISPLAY,
                   fontWeight: "700",
                   fontSize: isWide ? 82 : 64,
                   lineHeight: isWide ? 77 : 60,
-                  letterSpacing: isWide ? -4 : -3,
+                  letterSpacing: isWide ? -1.5 : -1,
                   color: C.fg, marginTop: 20,
                 }}>
                   <Text style={{ color: C.accent }}>Roll.</Text>{"\n"}
                   <Text style={{ color: C.secondary }}>Bluff.</Text>{"\n"}
                   <Text style={{ color: C.warn }}>MiA!</Text>
                 </Text>
-                <Text style={{ fontSize: 18, lineHeight: 29, color: C.fgMuted, maxWidth: 440, marginTop: 24 }}>
+                <Text style={{ fontFamily: MONO, fontSize: 18, lineHeight: 29, color: C.fgMuted, maxWidth: 440, marginTop: 24 }}>
                   Two dice, one lie. Announce a higher roll than the last player — or call their bluff. The whole table can smell fear. Can they smell yours?
                 </Text>
 
@@ -381,15 +396,15 @@ export default function HomeScreen() {
                   <View style={{ flexDirection: "row", gap: 12 }}>
                     <TouchableOpacity
                       onPress={() => router.push("/(auth)/signup" as never)}
-                      style={{ backgroundColor: C.accent, borderRadius: 8, paddingVertical: 14, paddingHorizontal: 28 }}
+                      style={{ backgroundColor: C.primary, borderRadius: 8, paddingVertical: 14, paddingHorizontal: 28 }}
                     >
-                      <Text style={{ fontSize: 15, fontWeight: "600", color: C.onAccent }}>Play now — free</Text>
+                      <Text style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: "600", color: C.onPrimary }}>Play now — free</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => scrollRef.current?.scrollTo({ y: howToPlayY.current, animated: true })}
                       style={{ backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.secondary, borderRadius: 8, paddingVertical: 14, paddingHorizontal: 26 }}
                     >
-                      <Text style={{ fontSize: 15, fontWeight: "600", color: C.secondary }}>How to play</Text>
+                      <Text style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: "600", color: C.secondary }}>How to play</Text>
                     </TouchableOpacity>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -416,7 +431,7 @@ export default function HomeScreen() {
                 <Text style={{ fontFamily: MONO, fontSize: 12, letterSpacing: 4, textTransform: "uppercase", color: C.accent }}>
                   Three moves, that's it
                 </Text>
-                <Text style={{ fontWeight: "700", fontSize: isWide ? 40 : 28, letterSpacing: -1, color: C.fg, marginTop: 16 }}>
+                <Text style={{ fontFamily: DISPLAY, fontWeight: "700", fontSize: isWide ? 40 : 28, letterSpacing: -1, color: C.fg, marginTop: 16 }}>
                   A round of MiA!
                 </Text>
                 {isWide ? (
@@ -444,17 +459,17 @@ export default function HomeScreen() {
                   <Text style={{ fontFamily: MONO, fontSize: 12, letterSpacing: 4, textTransform: "uppercase", color: C.secondary }}>
                     Live tables
                   </Text>
-                  <Text style={{ fontWeight: "700", fontSize: isWide ? 40 : 28, letterSpacing: -1, color: C.fg, marginTop: 16 }}>
+                  <Text style={{ fontFamily: DISPLAY, fontWeight: "700", fontSize: isWide ? 40 : 28, letterSpacing: -1, color: C.fg, marginTop: 16 }}>
                     Everyone lies at this table.
                   </Text>
-                  <Text style={{ fontSize: 16, lineHeight: 26, color: C.fgMuted, marginTop: 18, maxWidth: 400 }}>
+                  <Text style={{ fontFamily: MONO, fontSize: 16, lineHeight: 26, color: C.fgMuted, marginTop: 18, maxWidth: 400 }}>
                     Sit down at a charcoal felt with up to five other liars. Your turn glows. Read the room and strike.
                   </Text>
                   <TouchableOpacity
                     onPress={() => router.push("/(auth)/signup" as never)}
-                    style={{ marginTop: 26, backgroundColor: C.accent, borderRadius: 8, paddingVertical: 13, paddingHorizontal: 26, alignSelf: "flex-start" }}
+                    style={{ marginTop: 26, backgroundColor: C.primary, borderRadius: 8, paddingVertical: 13, paddingHorizontal: 26, alignSelf: "flex-start" }}
                   >
-                    <Text style={{ fontSize: 15, fontWeight: "600", color: C.onAccent }}>Take a seat</Text>
+                    <Text style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: "600", color: C.onPrimary }}>Take a seat</Text>
                   </TouchableOpacity>
                 </View>
                 <View style={{ flex: isWide ? 1.1 : undefined, width: isWide ? undefined : "100%" }}>
@@ -485,17 +500,17 @@ export default function HomeScreen() {
                 backgroundColor: C.feltA, paddingVertical: 64,
                 paddingHorizontal: isWide ? 48 : 28, alignItems: "center",
               }}>
-                <Text style={{ fontWeight: "700", fontSize: isWide ? 46 : 30, letterSpacing: -1, color: "#f2f4f6", textAlign: "center" }}>
+                <Text style={{ fontFamily: DISPLAY, fontWeight: "700", fontSize: isWide ? 46 : 30, letterSpacing: -1, color: C.onFelt, textAlign: "center" }}>
                   The table's waiting.
                 </Text>
-                <Text style={{ fontSize: 17, color: "#a8adb2", marginTop: 14, textAlign: "center", maxWidth: 420 }}>
+                <Text style={{ fontFamily: MONO, fontSize: 17, color: C.onFeltMuted, marginTop: 14, textAlign: "center", maxWidth: 420 }}>
                   Free to play. 30 seconds to learn. A lifetime to master the lie.
                 </Text>
                 <TouchableOpacity
                   onPress={() => router.push("/(auth)/signup" as never)}
-                  style={{ backgroundColor: C.accent, borderRadius: 8, paddingVertical: 15, paddingHorizontal: 32, marginTop: 28 }}
+                  style={{ backgroundColor: C.primary, borderRadius: 8, paddingVertical: 15, paddingHorizontal: 32, marginTop: 28 }}
                 >
-                  <Text style={{ fontSize: 16, fontWeight: "600", color: C.onAccent }}>Play now — free</Text>
+                  <Text style={{ fontFamily: DISPLAY, fontSize: 17, fontWeight: "600", color: C.onPrimary }}>Play now — free</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -511,7 +526,7 @@ export default function HomeScreen() {
               gap: isWide ? 0 : 16,
             }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                <View style={{ backgroundColor: "#fff", borderRadius: 6, paddingHorizontal: 5, paddingVertical: 3 }}>
+                <View style={{ backgroundColor: C.logoBadge, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 3 }}>
                   <Image source={require("../../assets/mia-logo.png")} style={{ width: 40, height: 22, resizeMode: "contain" }} />
                 </View>
                 <Text style={{ fontFamily: MONO, fontSize: 12, color: C.fgFaint }}>© MiA! — 2·1 wins.</Text>

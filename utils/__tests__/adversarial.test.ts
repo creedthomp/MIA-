@@ -8,7 +8,8 @@ import { nextActivePlayer, isGameOver, getWinner } from "../turnOrder";
 import { turnSecondsLeft, isTurnOverdue, TURN_SECONDS, TIMEOUT_REPORT_DELAY_MS } from "../turnClock";
 import { placementDelta, getTier, tierFloor, streakBonus } from "../ranking";
 import { isQuickMatch, isRanked } from "../roomType";
-import { ownedSuperCups, superCupItemId } from "../superCups";
+import { BUNDLE_ONLY_SUPER_CUPS, SUPER_CUP_BUNDLE_ID, SUPER_CUP_IDS, ownedSuperCups, ownsAllSuperCups, superCupItemId } from "../superCups";
+import { CATALOG } from "../../supabase/functions/_shared/catalog";
 import { resolveAvatar } from "../avatar";
 import type { DieValue, Player, Roll } from "@/types/game";
 
@@ -269,5 +270,22 @@ describe("super cups", () => {
   it("only owned supercup entitlements count", () => {
     const e = new Set([superCupItemId("red"), "supercup_bogus", "gold"]);
     expect(ownedSuperCups(e)).toEqual(["red"]);
+  });
+
+  it("the bundle counts as owned only with all six", () => {
+    const five = new Set(SUPER_CUP_IDS.filter((id) => id !== "gold").map(superCupItemId));
+    expect(ownsAllSuperCups(five)).toBe(false);
+    expect(ownsAllSuperCups(new Set([...five, superCupItemId("gold")]))).toBe(true);
+  });
+
+  it("client and server catalogs agree", () => {
+    for (const id of SUPER_CUP_IDS) {
+      const item = CATALOG[superCupItemId(id)];
+      expect(item?.kind).toBe("supercup");
+      expect(item?.bundleOnly ?? false).toBe(BUNDLE_ONLY_SUPER_CUPS.includes(id));
+    }
+    const bundle = CATALOG[SUPER_CUP_BUNDLE_ID];
+    expect(bundle?.kind).toBe("bundle");
+    expect([...(bundle?.grants ?? [])].sort()).toEqual(SUPER_CUP_IDS.map(superCupItemId).sort());
   });
 });

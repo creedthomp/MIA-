@@ -7,6 +7,7 @@ import { COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 interface Props {
   currentDeclaration: Declaration | null;
@@ -110,7 +111,7 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
             borderRadius: 10,
             paddingVertical: 8,
             color: C.fg,
-            fontFamily: MONO,
+            fontFamily: DISPLAY,
             fontSize: 20,
             fontWeight: "700",
             textAlign: "center",
@@ -131,6 +132,7 @@ export function DeclarationInput({ currentDeclaration, onDeclare, disabled }: Pr
         >
           <Text
             style={{
+              fontFamily: DISPLAY,
               fontWeight: "700",
               fontSize: 13,
               color: canDeclare ? C.onAccent : C.fgFaint,

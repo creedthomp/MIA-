@@ -3,12 +3,11 @@ import { useWindowDimensions } from "react-native";
 import Svg, { Defs, G, Path, Pattern, RadialGradient, Rect, Stop } from "react-native-svg";
 import { FOLK_GLYPHS } from "./folkGlyphs";
 
-import { COLORS } from "@/theme";
+import { COLORS, colorScheme } from "@/theme";
 
 const C = COLORS;
 const TILE = 132;
 const GLYPH = 20;
-const INKS = [C.accent, C.secondary, C.warn];
 
 // Glyph spots within one wallpaper tile — offset rows so the repeat
 // doesn't read as a grid
@@ -25,6 +24,7 @@ const SPOTS = [
 export function RoomBackdrop() {
   const { width, height } = useWindowDimensions();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const inks = [C.accent, C.secondary, C.warn];
 
   return (
     <Svg width={width} height={height} style={{ position: "absolute", top: 0, left: 0 }} pointerEvents="none">
@@ -38,7 +38,7 @@ export function RoomBackdrop() {
               <Path
                 d={FOLK_GLYPHS[i % FOLK_GLYPHS.length]}
                 fill="none"
-                stroke={INKS[i % INKS.length]}
+                stroke={inks[i % inks.length]}
                 strokeWidth={2.2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -48,7 +48,7 @@ export function RoomBackdrop() {
         </Pattern>
         <RadialGradient id={`vignette${uid}`} cx="0.5" cy="0.4" rx="0.75" ry="0.65">
           <Stop offset="0.35" stopColor={C.shadow} stopOpacity={0} />
-          <Stop offset="1" stopColor={C.shadow} stopOpacity={0.6} />
+          <Stop offset="1" stopColor={C.shadow} stopOpacity={colorScheme() === "light" ? 0.18 : 0.6} />
         </RadialGradient>
       </Defs>
       <Rect width={width} height={height} fill={`url(#wall${uid})`} opacity={0.07} />

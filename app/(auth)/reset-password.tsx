@@ -6,6 +6,7 @@ import { COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 type Stage = "verifying" | "ready" | "failed";
 
@@ -51,34 +52,34 @@ export default function ResetPasswordScreen() {
 
       {stage === "failed" && (
         <View style={{ width: "100%", maxWidth: 360 }}>
-          <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
             That link didn't work.
           </Text>
-          <Text style={{ fontSize: 15, color: C.fgMuted, lineHeight: 22, marginBottom: 28 }}>
+          <Text style={{ fontFamily: MONO, fontSize: 15, color: C.fgMuted, lineHeight: 22, marginBottom: 28 }}>
             Reset links expire after an hour and work once. Ask for a new one from the log-in page.
           </Text>
           <TouchableOpacity
             onPress={() => router.replace("/(auth)/login" as never)}
-            style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 14, alignItems: "center" }}
+            style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center" }}
           >
-            <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Go to log in</Text>
+            <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Go to log in</Text>
           </TouchableOpacity>
         </View>
       )}
 
       {stage === "ready" && (
         <View style={{ width: "100%", maxWidth: 360 }}>
-          <Text style={{ fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
+          <Text style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: "700", color: C.fg, letterSpacing: -1, marginBottom: 8 }}>
             Choose a new password.
           </Text>
-          <Text style={{ fontSize: 15, color: C.fgMuted, marginBottom: 28 }}>
+          <Text style={{ fontFamily: MONO, fontSize: 15, color: C.fgMuted, marginBottom: 28 }}>
             At least 6 characters.
           </Text>
           <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 2, color: C.fgFaint, textTransform: "uppercase", marginBottom: 8 }}>
             New password
           </Text>
           <TextInput
-            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontSize: 15 }}
+            style={{ backgroundColor: C.surface, borderWidth: 1.5, borderColor: C.border, borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, color: C.fg, fontFamily: MONO, fontSize: 15 }}
             placeholder="••••••••"
             placeholderTextColor={C.fgFaint}
             secureTextEntry
@@ -93,10 +94,10 @@ export default function ResetPasswordScreen() {
           <TouchableOpacity
             onPress={save}
             disabled={saving}
-            style={{ backgroundColor: C.accent, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: saving ? 0.7 : 1 }}
+            style={{ backgroundColor: C.primary, borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 20, opacity: saving ? 0.7 : 1 }}
           >
-            {saving ? <ActivityIndicator color={C.onAccent} /> : (
-              <Text style={{ color: C.onAccent, fontWeight: "600", fontSize: 15 }}>Save and play</Text>
+            {saving ? <ActivityIndicator color={C.onPrimary} /> : (
+              <Text style={{ fontFamily: DISPLAY, color: C.onPrimary, fontWeight: "600", fontSize: 15 }}>Save and play</Text>
             )}
           </TouchableOpacity>
         </View>

@@ -6,6 +6,7 @@ import { COLORS, FONT, SUPER_CUP_TINTS } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 export type SuperCupState = "used" | "armed";
 
@@ -46,7 +47,7 @@ export function SuperCupTray({ cups, states, usable, selected, busy, onPress }: 
               ? <ActivityIndicator size="small" color={C.fgMuted} />
               : <CupArt tint={SUPER_CUP_TINTS[id]} scale={0.26} />}
             <View>
-              <Text style={{ color: C.fg, fontSize: 12, fontWeight: "700" }}>{SUPER_CUPS[id].title}</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.fg, fontSize: 13, fontWeight: "600" }}>{SUPER_CUPS[id].title}</Text>
               <Text style={{ fontFamily: MONO, fontSize: 9, color: C.fgFaint }}>
                 {state === "used" ? "used" : state === "armed" ? "armed" : isSelected ? "on" : SUPER_CUPS[id].name.toLowerCase()}
               </Text>

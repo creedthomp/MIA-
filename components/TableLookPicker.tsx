@@ -7,6 +7,7 @@ import { COLORS, CUP_COLORS, FONT, TABLE_STYLES } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 interface TableLookPickerProps {
   look: TableLook;
@@ -41,10 +42,10 @@ export function TableLookPicker({ look, editable, caption, onChange }: TableLook
         </View>
         <View style={{ flex: 1, gap: 4 }}>
           <Label>Table</Label>
-          <Text style={{ color: C.fg, fontSize: 15, fontWeight: "600" }}>
+          <Text style={{ fontFamily: DISPLAY, color: C.fg, fontSize: 15, fontWeight: "600" }}>
             {TABLE_STYLES[look.tableStyle].name}
           </Text>
-          <Text style={{ color: C.fgMuted, fontSize: 13 }}>
+          <Text style={{ fontFamily: MONO, color: C.fgMuted, fontSize: 13 }}>
             {CUP_COLORS[look.cupColor].name} cup
           </Text>
           {!editable && (

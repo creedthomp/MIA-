@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { View, Text, TouchableOpacity } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -17,14 +17,18 @@ import type { DieValue, Roll } from "@/types/game";
 import { COLORS, CUP_COLORS, FONT } from "@/theme";
 
 const MONO = FONT.brand;
-const ACCENT = COLORS.accent;
+const C = COLORS;
 
 export const CUP_W = CUP_ART_W;
 export const CUP_AREA_H = 118;
+const LIFT_DISTANCE = 96;
+// Room above the resting cup for it to lift into. It's part of this view so a
+// lifted cup is still inside its tap area (touches outside a parent's bounds
+// don't land on native); GameTable2 shifts the view up by this much.
+export const CUP_HEADROOM = LIFT_DISTANCE;
 
 const DICE_SIZE = 32;
-const LIFT_DISTANCE = 96;
-const MOUTH_Y = 8 + CUP_ART_H; // where the cup's mouth meets the felt
+const MOUTH_Y = CUP_HEADROOM + 8 + CUP_ART_H; // where the cup's mouth meets the felt
 
 interface DiceCupProps {
   roll: Roll | null;
@@ -110,7 +114,20 @@ export function DiceCup({
   const showHint = interactive && roll != null && !isRolling;
 
   return (
-    <View style={{ width: CUP_W + 20, height: CUP_AREA_H, alignItems: "center" }}>
+    <View
+      style={{ width: CUP_W + 20, height: CUP_HEADROOM + CUP_AREA_H, alignItems: "center" }}
+      pointerEvents={interactive ? "auto" : "none"}
+    >
+      {/* Tap anywhere on the cup or the dice to peek / cover */}
+      {interactive && (
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={peeking ? "Cover your dice" : "Peek at your dice"}
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 5 }}
+        />
+      )}
+
       {/* Turn spotlight — soft accent pool on the felt */}
       {glowing && (
         <>
@@ -121,7 +138,8 @@ export function DiceCup({
               width: 104,
               height: 26,
               borderRadius: 52,
-              backgroundColor: "rgba(29,182,187,0.10)",
+              backgroundColor: C.feltAccent,
+              opacity: 0.1,
             }}
           />
           <View
@@ -131,7 +149,8 @@ export function DiceCup({
               width: 86,
               height: 18,
               borderRadius: 43,
-              backgroundColor: "rgba(29,182,187,0.16)",
+              backgroundColor: C.feltAccent,
+              opacity: 0.16,
             }}
           />
         </>
@@ -147,7 +166,7 @@ export function DiceCup({
             width: 76,
             height: 13,
             borderRadius: 38,
-            backgroundColor: "rgba(0,0,0,0.45)",
+            backgroundColor: C.groundShadow,
           },
         ]}
       />
@@ -173,14 +192,8 @@ export function DiceCup({
       </Animated.View>
 
       {/* Cup */}
-      <Animated.View style={[cupStyle, { position: "absolute", top: 8 }]}>
-        <TouchableOpacity
-          onPress={interactive ? onToggle : undefined}
-          disabled={!interactive}
-          activeOpacity={interactive ? 0.85 : 1}
-        >
-          <CupArt tint={tint} />
-        </TouchableOpacity>
+      <Animated.View style={[cupStyle, { position: "absolute", top: CUP_HEADROOM + 8 }]}>
+        <CupArt tint={tint} />
       </Animated.View>
 
       {/* Hint */}
@@ -193,7 +206,7 @@ export function DiceCup({
             fontSize: 9,
             letterSpacing: 1,
             textTransform: "uppercase",
-            color: peeking ? "#6f6f6f" : ACCENT,
+            color: peeking ? C.onFeltFaint : C.feltAccent,
             fontWeight: "600",
           }}
         >
@@ -201,7 +214,7 @@ export function DiceCup({
         </Text>
       )}
       {isRolling && (
-        <Text style={{ position: "absolute", bottom: 0, fontFamily: MONO, fontSize: 9, letterSpacing: 1, color: "#6f6f6f" }}>
+        <Text style={{ position: "absolute", bottom: 0, fontFamily: MONO, fontSize: 9, letterSpacing: 1, color: C.onFeltFaint }}>
           rolling…
         </Text>
       )}

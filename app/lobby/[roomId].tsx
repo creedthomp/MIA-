@@ -16,6 +16,7 @@ import { COLORS, FONT, avatarColor } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 type Room = {
   id: string;
@@ -213,7 +214,7 @@ export default function LobbyScreen() {
           >
             <Ionicons name="arrow-back" size={22} color={C.fgMuted} />
           </TouchableOpacity>
-          <Text style={{ flex: 1, fontSize: 18, fontWeight: "700", color: C.fg, letterSpacing: -0.5 }}>
+          <Text style={{ fontFamily: DISPLAY, flex: 1, fontSize: 18, fontWeight: "700", color: C.fg, letterSpacing: -0.5 }}>
             {room.type === "quickmatch" ? "Quick Match" : room.type === "quickmatch_super" ? "Quick Match · Super Cups" : "Lobby"}
           </Text>
           <View style={{
@@ -317,7 +318,7 @@ export default function LobbyScreen() {
                   <SkullAvatar skull={p.avatar.skull} size={26} color={avatarColor(p.avatar.tint)} />
                 </View>
 
-                <Text style={{ flex: 1, color: C.fg, fontSize: 15, fontWeight: isMe ? "600" : "400" }}>
+                <Text style={{ fontFamily: DISPLAY, flex: 1, color: C.fg, fontSize: 15, fontWeight: isMe ? "600" : "400" }}>
                   {p.display_name}
                 </Text>
 
@@ -363,9 +364,9 @@ export default function LobbyScreen() {
               }}
             >
               {starting ? (
-                <ActivityIndicator color={C.onAccent} />
+                <ActivityIndicator color={C.onPrimary} />
               ) : (
-                <Text style={{ color: canStart ? C.onAccent : C.fgFaint, fontWeight: "600", fontSize: 15 }}>
+                <Text style={{ fontFamily: DISPLAY, color: canStart ? C.onPrimary : C.fgFaint, fontWeight: "600", fontSize: 15 }}>
                   {canStart ? "Start Game" : `Need at least ${MIN_PLAYERS} players`}
                 </Text>
               )}

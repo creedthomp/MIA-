@@ -6,6 +6,7 @@ import { COLORS, FONT, SUPER_CUP_TINTS } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 
 interface GameModePickerProps {
   superCups: boolean;
@@ -54,7 +55,7 @@ export function GameModePicker({ superCups, ranked, editable, onChange }: GameMo
                 borderColor: selected ? C.accent : C.borderSoft,
               }}
             >
-              <Text style={{ color: C.fg, fontSize: 15, fontWeight: "600" }}>{m.label}</Text>
+              <Text style={{ fontFamily: DISPLAY, color: C.fg, fontSize: 15, fontWeight: "600" }}>{m.label}</Text>
               <Text style={{ fontFamily: MONO, fontSize: 10, color: C.fgMuted, lineHeight: 14 }}>{m.blurb}</Text>
             </TouchableOpacity>
           );
