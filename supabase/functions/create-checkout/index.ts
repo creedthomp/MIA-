@@ -26,22 +26,28 @@ Deno.serve(async (req: Request) => {
     const { data: { user }, error: authError } = await supabaseUser.auth.getUser();
     if (authError || !user) throw new Error("Unauthorized");
 
+    if (!Deno.env.get("STRIPE_SECRET_KEY")) throw new Error("The shop isn't open yet — check back soon.");
+
     const { itemId, origin } = await req.json();
     const item = CATALOG[itemId];
     if (!item) throw new Error("Unknown item");
+    if (item.bundleOnly) throw new Error("This cup is only sold in the Super Cups bundle");
 
-    // Already owned? Don't let them pay twice.
+    // Already owned? Don't let them pay twice. A bundle counts as owned once
+    // every item it grants is owned.
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     );
+    const wanted = item.grants ?? [itemId];
     const { data: existing } = await supabaseAdmin
       .from("entitlements")
-      .select("id")
+      .select("item_id")
       .eq("user_id", user.id)
-      .eq("item_id", itemId)
-      .maybeSingle();
-    if (existing) throw new Error("You already own this item");
+      .in("item_id", wanted);
+    if ((existing?.length ?? 0) >= wanted.length) {
+      throw new Error(item.grants ? "You already own everything in this bundle" : "You already own this item");
+    }
 
     const base = (typeof origin === "string" && origin) || Deno.env.get("APP_URL") || "";
 

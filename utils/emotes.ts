@@ -33,7 +33,7 @@ export interface Emote {
   sound: Record<EmoteVoice, string> | null;
   /** Voices using a stand-in clip because they have none in the ideal category. */
   fallback?: EmoteVoice[];
-  /** Only offered to the current global #1 ("the Mia"). */
+  /** Only offered to the current global #1 ("MIA"). */
   restricted?: boolean;
 }
 

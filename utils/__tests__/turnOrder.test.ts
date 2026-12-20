@@ -1,9 +1,10 @@
 import { describe, it, expect } from "bun:test";
 import { nextActivePlayer, isGameOver, getWinner } from "../turnOrder";
 import type { Player } from "@/types/game";
+import { resolveAvatar } from "../avatar";
 
 function makePlayer(id: string, order: number, lives = 5): Player {
-  return { userId: id, displayName: id, lives, turnOrder: order, isActive: lives > 0 };
+  return { userId: id, displayName: id, lives, turnOrder: order, isActive: lives > 0, avatar: resolveAvatar({ id }) };
 }
 
 const players: Player[] = [

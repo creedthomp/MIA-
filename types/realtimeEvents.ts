@@ -1,4 +1,5 @@
 import type { Declaration, Roll } from "./game";
+import type { SuperCupId } from "@/utils/superCups";
 
 export type RealtimeEventType =
   | "ROLL_DECLARED"
@@ -8,7 +9,10 @@ export type RealtimeEventType =
   | "LIFE_LOST"
   | "ROUND_STARTED"
   | "GAME_OVER"
-  | "EMOTE";
+  | "EMOTE"
+  | "SUPER_CUP"
+  | "PLAYER_LEFT"
+  | "TURN_TIMED_OUT";
 
 // Spec: docs/emote-spec.md
 export type EmoteId =
@@ -34,7 +38,7 @@ export type EmoteId =
   | "gg"
   | "salty"
   | "slow"
-  | "crown"; // exclusive to the current global #1 ("the Mia")
+  | "crown"; // exclusive to the current global #1 ("MIA")
 
 export interface EmotePayload {
   userId: string;
@@ -44,6 +48,13 @@ export interface EmotePayload {
 export interface RollDeclaredPayload {
   userId: string;
   declaration: Declaration;
+  nextUserId: string; // decided by declare-roll (direction, Blue/Purple Cups)
+}
+
+// Announces a spent Super Cup to the table (never sent for the secret Black Cup)
+export interface SuperCupPayload {
+  userId: string;
+  cupId: SuperCupId;
 }
 
 export interface ChallengePayload {
@@ -55,6 +66,7 @@ export interface ChallengeResolvedPayload {
   challengerUserId: string;
   loserUserId: string;
   livesLost: number;
+  shielded?: boolean; // loser's Black Cup absorbed the strike
   newLives: number;
   isEliminated: boolean;
   revealedRoll: Roll;
@@ -76,6 +88,12 @@ export interface GameOverPayload {
   winnerUserId: string;
 }
 
+// A player left the table (walked out, or dropped past the grace period),
+// or ran out their turn clock — announced so everyone sees why
+export interface PlayerNoticePayload {
+  userId: string;
+}
+
 export type RealtimeEvent =
   | { type: "ROLL_DECLARED"; payload: RollDeclaredPayload }
   | { type: "CHALLENGE"; payload: ChallengePayload }
@@ -84,4 +102,7 @@ export type RealtimeEvent =
   | { type: "LIFE_LOST"; payload: LifeLostPayload }
   | { type: "ROUND_STARTED"; payload: RoundStartedPayload }
   | { type: "GAME_OVER"; payload: GameOverPayload }
-  | { type: "EMOTE"; payload: EmotePayload };
+  | { type: "EMOTE"; payload: EmotePayload }
+  | { type: "SUPER_CUP"; payload: SuperCupPayload }
+  | { type: "PLAYER_LEFT"; payload: PlayerNoticePayload }
+  | { type: "TURN_TIMED_OUT"; payload: PlayerNoticePayload };

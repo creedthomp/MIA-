@@ -10,8 +10,9 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import { PlayerCharacter } from "./PlayerCharacter";
+import type { AvatarTint } from "@/utils/avatar";
 
-import { COLORS, FONT } from "@/theme";
+import { COLORS, FONT, avatarColor } from "@/theme";
 
 const MONO = FONT.brand;
 const C = COLORS;
@@ -28,7 +29,8 @@ export interface TablePlayer {
   name: string;
   lives: number;
   isActive: boolean;
-  characterId?: string; // real character art later; undefined → filler bust
+  characterId?: string; // SkullId from the player's avatar; undefined → filler bust
+  tint?: AvatarTint;    // avatar tint key; defaults to mono
 }
 
 interface PlayerPlaqueProps {
@@ -91,6 +93,8 @@ export function PlayerPlaque({
     transform: [{ translateY: 6 * (1 - chipIn.value) }, { scale: 0.85 + 0.15 * chipIn.value }],
   }));
 
+  const tint = avatarColor(player.tint ?? "mono");
+
   return (
     <View
       style={{
@@ -99,7 +103,6 @@ export function PlayerPlaque({
         top: y - PORTRAIT_H / 2,
         width: PLAQUE_W,
         alignItems: "center",
-        opacity: player.isActive ? 1 : 0.32,
         zIndex: 20,
       }}
       pointerEvents="none"
@@ -110,18 +113,18 @@ export function PlayerPlaque({
           chipStyle,
           {
             position: "absolute",
-            top: -30,
-            backgroundColor: "#0d0e11",
-            borderWidth: 1,
+            top: -36,
+            backgroundColor: C.card,
+            borderWidth: 1.5,
             borderColor: C.accent,
-            borderRadius: 8,
-            paddingHorizontal: 9,
+            borderRadius: 9,
+            paddingHorizontal: 10,
             paddingVertical: 4,
             zIndex: 2,
           },
         ]}
       >
-        <Text style={{ fontFamily: MONO, fontSize: 12, fontWeight: "700", color: C.fg }}>
+        <Text style={{ fontFamily: MONO, fontSize: 15, fontWeight: "700", color: C.fg }}>
           {callText ?? ""}
         </Text>
       </Animated.View>
@@ -138,7 +141,7 @@ export function PlayerPlaque({
               height: PORTRAIT_H + 10,
               borderRadius: RADIUS + 5,
               borderWidth: 2,
-              borderColor: C.accent,
+              borderColor: C.feltAccent,
             },
           ]}
         />
@@ -150,25 +153,28 @@ export function PlayerPlaque({
           width: PORTRAIT_W,
           height: PORTRAIT_H,
           borderRadius: RADIUS,
-          backgroundColor: isCurrent ? "#0e2b2c" : C.card,
+          backgroundColor: isCurrent ? C.accentTint : C.card,
           borderWidth: 1.5,
-          borderColor: isCurrent ? C.accent : isMe ? "#575b63" : C.edge,
+          borderColor: isCurrent ? C.feltAccent : isMe ? C.fgFaint : C.edge,
           alignItems: "center",
           justifyContent: "flex-end",
           overflow: "hidden",
-          shadowColor: isCurrent ? C.accent : "#000",
+          shadowColor: isCurrent ? C.feltAccent : C.shadow,
           shadowOffset: { width: 0, height: isCurrent ? 0 : 3 },
           shadowOpacity: isCurrent ? 0.55 : 0.45,
           shadowRadius: isCurrent ? 10 : 5,
           elevation: isCurrent ? 9 : 4,
         }}
       >
-        <PlayerCharacter
-          seed={player.id}
-          characterId={player.characterId}
-          width={PORTRAIT_W - 6}
-          height={PORTRAIT_H - 8}
-        />
+        <View style={{ opacity: player.isActive ? 1 : 0.3 }}>
+          <PlayerCharacter
+            seed={player.id}
+            characterId={player.characterId}
+            tint={tint}
+            width={PORTRAIT_W - 6}
+            height={PORTRAIT_H - 8}
+          />
+        </View>
         {/* Life-lost flash */}
         <Animated.View
           style={[
@@ -183,16 +189,44 @@ export function PlayerPlaque({
         />
       </View>
 
-      {/* Name */}
+      {/* Knocked out — stamped across the portrait */}
+      {!player.isActive && (
+        <View
+          style={{
+            position: "absolute",
+            top: PORTRAIT_H / 2 - 11,
+            borderWidth: 2,
+            borderColor: C.danger,
+            borderRadius: 5,
+            backgroundColor: C.bg,
+            paddingHorizontal: 7,
+            paddingVertical: 1,
+            transform: [{ rotate: "-14deg" }],
+          }}
+        >
+          <Text style={{ fontFamily: MONO, fontSize: 13, fontWeight: "700", letterSpacing: 2, color: C.danger }}>
+            OUT
+          </Text>
+        </View>
+      )}
+
+      {/* Name — on a dark chip, since a seat's label can sit over the felt
+          or over the room's wall (light in Classic) */}
       <Text
         style={{
           fontFamily: MONO,
           fontSize: 10,
           letterSpacing: 0.5,
-          color: isMe ? C.fg : C.fgMuted,
+          color: !player.isActive ? C.onFeltFaint : isMe ? C.onFelt : C.onFeltMuted,
           fontWeight: isMe ? "700" : "400",
+          textDecorationLine: player.isActive ? "none" : "line-through",
           marginTop: 5,
           maxWidth: PLAQUE_W,
+          backgroundColor: C.rail,
+          borderRadius: 5,
+          paddingHorizontal: 5,
+          paddingVertical: 1,
+          overflow: "hidden",
         }}
         numberOfLines={1}
       >
@@ -209,14 +243,14 @@ export function PlayerPlaque({
                 width: 9,
                 height: 3.5,
                 borderRadius: 2,
-                backgroundColor: i < player.lives ? C.danger : "#33353a",
+                backgroundColor: i < player.lives ? C.danger : C.feltSeat,
               }}
             />
           ))}
         </View>
       ) : (
-        <Text style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 2, color: C.fgFaint, marginTop: 4 }}>
-          OUT
+        <Text style={{ fontFamily: MONO, fontSize: 8, letterSpacing: 2, color: C.danger, marginTop: 4, fontWeight: "700" }}>
+          ELIMINATED
         </Text>
       )}
     </View>

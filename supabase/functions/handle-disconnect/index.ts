@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { claimRound, currentTurn, nextSeat, TURN_COLUMNS, type TurnRoom } from "../_shared/turns.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -33,16 +34,23 @@ Deno.serve(async (req: Request) => {
       throw new Error("Missing required fields: roomId, disconnectedUserId");
     }
 
-    // Validate caller is the room host
-    const { data: room, error: roomError } = await supabaseAdmin
+    // Players report only themselves walking out. A dropped connection isn't
+    // reported at all: that seat just runs out its turn clocks.
+    const { data: roomRow, error: roomError } = await supabaseAdmin
       .from("rooms")
-      .select("host_id, status")
+      .select(`host_id, ${TURN_COLUMNS}`)
       .eq("id", roomId)
       .single();
 
-    if (roomError || !room) throw new Error("Room not found");
-    if (room.host_id !== user.id) throw new Error("Only the host can report disconnections");
+    if (roomError || !roomRow) throw new Error("Room not found");
+    const room = roomRow as TurnRoom & { host_id: string };
+    if (disconnectedUserId !== user.id) {
+      throw new Error("You can only leave the table yourself");
+    }
     if (room.status !== "active") throw new Error("Game is not active");
+
+    // Read before the leaver's seat goes inactive (it may be the opener's)
+    const turnHolder = await currentTurn(supabaseAdmin, roomId, room);
 
     // Idempotent: check if player is already inactive
     const { data: playerRow } = await supabaseAdmin
@@ -80,6 +88,7 @@ Deno.serve(async (req: Request) => {
       .eq("is_active", true);
 
     let winnerUserId: string | null = null;
+    let nextStarterUserId: string | null = null;
     if (activePlayers && activePlayers.length === 1) {
       winnerUserId = activePlayers[0].user_id;
 
@@ -94,10 +103,19 @@ Deno.serve(async (req: Request) => {
         type: "game_over",
         payload: { winnerUserId },
       });
+    } else if (disconnectedUserId === turnHolder || disconnectedUserId === room.previous_turn_user_id) {
+      // The leaver held the cup or made the standing call: the round restarts
+      // with the seat after them. A player elsewhere at the table leaving
+      // doesn't disturb the round in play. Compare-and-set, so a challenge or
+      // timeout settling this same turn wins instead.
+      const starter = await nextSeat(supabaseAdmin, roomId, disconnectedUserId, room.turn_direction);
+      if (starter && await claimRound(supabaseAdmin, roomId, room, starter, 0)) {
+        nextStarterUserId = starter;
+      }
     }
 
     return new Response(
-      JSON.stringify({ success: true, winnerUserId }),
+      JSON.stringify({ success: true, winnerUserId, nextStarterUserId }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err: unknown) {

@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { loadTurnRoom, placeRoll, requireTurn } from "../_shared/turns.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -29,15 +30,22 @@ Deno.serve(async (req: Request) => {
     const { roomId } = await req.json();
     if (!roomId) throw new Error("Missing roomId");
 
-    // Validate the room is active
-    const { data: room, error: roomError } = await supabaseAdmin
-      .from("rooms")
-      .select("status")
-      .eq("id", roomId)
-      .single();
+    // Active room, caller's turn, and one roll per turn
+    const room = await loadTurnRoom(supabaseAdmin, roomId);
+    await requireTurn(supabaseAdmin, roomId, room, user.id);
 
-    if (roomError || !room) throw new Error("Room not found");
-    if (room.status !== "active") throw new Error("Game is not active");
+    // Already rolled this turn (e.g. a reload): hand back the same dice, no reroll
+    const { data: rollRow } = await supabaseAdmin
+      .from("current_rolls")
+      .select("user_id, roll")
+      .eq("room_id", roomId)
+      .maybeSingle();
+    if (rollRow?.user_id === user.id) {
+      const roll = rollRow.roll as [number, number];
+      return new Response(JSON.stringify({ roll, declaration: roll[0] * 10 + roll[1] }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // Generate roll server-side — crypto-quality randomness
     const buf = new Uint8Array(2);
@@ -47,15 +55,8 @@ Deno.serve(async (req: Request) => {
     const roll: [number, number] = [Math.max(a, b), Math.min(a, b)];
     const declaration = roll[0] * 10 + roll[1];
 
-    // Upsert current_rolls — one authoritative row per room
-    const { error: upsertError } = await supabaseAdmin
-      .from("current_rolls")
-      .upsert(
-        { room_id: roomId, user_id: user.id, roll },
-        { onConflict: "room_id" }
-      );
-
-    if (upsertError) throw new Error("Failed to save roll: " + upsertError.message);
+    // One authoritative row per room; a racing second roll is refused
+    await placeRoll(supabaseAdmin, roomId, user.id, roll);
 
     // Return roll only to the caller — never broadcast
     return new Response(JSON.stringify({ roll, declaration }), {

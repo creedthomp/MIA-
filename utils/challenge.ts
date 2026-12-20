@@ -1,5 +1,6 @@
 import type { Declaration, Roll, ChallengeOutcome } from "@/types/game";
 import { rollToDeclaration } from "./dice";
+import { getRank } from "./rollHierarchy";
 
 export function resolveChallenge(
   challengerUserId: string,
@@ -8,7 +9,8 @@ export function resolveChallenge(
   actualRoll: Roll
 ): ChallengeOutcome {
   const actual = rollToDeclaration(actualRoll);
-  const wasHonest = actual === declared;
+  // Honest if the real roll meets or beats the claim
+  const wasHonest = getRank(actual) >= getRank(declared);
 
   return {
     challengerUserId,
@@ -17,6 +19,6 @@ export function resolveChallenge(
     actualRoll,
     wasHonest,
     loserUserId: wasHonest ? challengerUserId : previousUserId,
-    livesLost: wasHonest ? 2 : 1,
+    livesLost: 1, // one strike, whoever loses the challenge
   };
 }

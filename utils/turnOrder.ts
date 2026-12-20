@@ -1,12 +1,19 @@
 import type { Player } from "@/types/game";
 
-export function nextActivePlayer(players: Player[], currentUserId: string): Player {
-  const active = players.filter((p) => p.isActive).sort((a, b) => a.turnOrder - b.turnOrder);
-  if (active.length === 0) throw new Error("No active players");
+// Next active seat after `currentUserId`, going `direction` around the table
+// (mirrors nextSeat in supabase/functions/_shared/turns.ts). The current
+// player may themselves be out — play still continues from their seat.
+export function nextActivePlayer(players: Player[], currentUserId: string, direction = 1): Player {
+  const seats = [...players].sort((a, b) => a.turnOrder - b.turnOrder);
+  if (!seats.some((p) => p.isActive)) throw new Error("No active players");
 
-  const currentIdx = active.findIndex((p) => p.userId === currentUserId);
-  const nextIdx = (currentIdx + 1) % active.length;
-  return active[nextIdx];
+  const n = seats.length;
+  const from = seats.findIndex((p) => p.userId === currentUserId);
+  for (let step = 1; step <= n; step++) {
+    const seat = seats[(((from + direction * step) % n) + n) % n];
+    if (seat.isActive) return seat;
+  }
+  throw new Error("No active players");
 }
 
 export function isGameOver(players: Player[]): boolean {

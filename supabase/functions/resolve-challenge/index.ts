@@ -1,5 +1,11 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { claimRound, getRank, loadTurnRoom, nextSeat, requireTurn } from "../_shared/turns.ts";
+
+// The reveal + verdict card the table watches before the next round opens
+// (VERDICT_DELAY_MS + VERDICT_AUTO_MS in app/game/[roomId].tsx). The next
+// turn's clock starts after it.
+const REVEAL_MS = 5600;
 
 function rollToDeclaration(roll: [number, number]): number {
   return roll[0] * 10 + roll[1];
@@ -28,28 +34,19 @@ Deno.serve(async (req: Request) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    const body = await req.json();
-    const { roomId, declared, previousUserId } = body as {
-      roomId: string;
-      declared: number;
-      previousUserId: string;
-    };
+    const { roomId } = (await req.json()) as { roomId: string };
+    if (!roomId) throw new Error("Missing roomId");
 
-    if (!roomId || declared == null || !previousUserId) {
-      throw new Error("Missing required fields: roomId, declared, previousUserId");
-    }
+    // Only the player whose turn it is can pull it — the call and the
+    // player who made it come from the server's turn state, not the client
+    const room = await loadTurnRoom(supabaseAdmin, roomId);
+    await requireTurn(supabaseAdmin, roomId, room, user.id);
 
-    // Validate room is active
-    const { data: room, error: roomError } = await supabaseAdmin
-      .from("rooms")
-      .select("status")
-      .eq("id", roomId)
-      .single();
+    const declared = room.current_declaration;
+    const previousUserId = room.previous_turn_user_id;
+    if (declared == null || !previousUserId) throw new Error("There's no call to pull");
 
-    if (roomError || !room) throw new Error("Room not found");
-    if (room.status !== "active") throw new Error("Game is not active");
-
-    // Fetch the current roll — must belong to previousUserId
+    // Fetch the current roll — must belong to previousUserId (so not after you rolled)
     const { data: rollRow, error: rollError } = await supabaseAdmin
       .from("current_rolls")
       .select("roll, user_id")
@@ -63,10 +60,37 @@ Deno.serve(async (req: Request) => {
 
     const actualRoll = rollRow.roll as [number, number];
     const actualDeclaration = rollToDeclaration(actualRoll);
-    const wasHonest = actualDeclaration === declared;
+    // Honest if the real roll meets or beats the claim (miadicegame.com rules)
+    const wasHonest = getRank(actualDeclaration) >= getRank(declared);
 
     const loserUserId = wasHonest ? user.id : previousUserId;
-    const livesLost = wasHonest ? 2 : 1;
+
+    // Settle the call before touching lives: a caught bluff hands the cup to
+    // the challenger, a wrong challenge passes it on from the challenger
+    // (notes.md). After a Blue Cup hand-off the challenger needn't sit next to
+    // the bluffer, so name them directly. Only the first of a double-tap (or a
+    // challenge racing a timeout or a leave) lands — no one takes two strikes.
+    const nextUserId = wasHonest
+      ? await nextSeat(supabaseAdmin, roomId, user.id, room.turn_direction)
+      : user.id;
+    if (!nextUserId) throw new Error("No one to pass the cup to");
+    if (!(await claimRound(supabaseAdmin, roomId, room, nextUserId, REVEAL_MS))) {
+      throw new Error("This call has already been settled");
+    }
+
+    // One strike to whoever loses the challenge — unless they armed a Black Cup
+    const { data: shieldRow } = await supabaseAdmin
+      .from("super_cup_uses")
+      .update({ consumed: true })
+      .eq("room_id", roomId)
+      .eq("user_id", loserUserId)
+      .eq("cup_id", "black")
+      .eq("consumed", false)
+      .select("cup_id")
+      .maybeSingle();
+
+    const shielded = shieldRow != null;
+    const livesLost = shielded ? 0 : 1;
 
     // Fetch current lives for the loser
     const { data: loserRow, error: loserError } = await supabaseAdmin
@@ -86,17 +110,20 @@ Deno.serve(async (req: Request) => {
       .from("room_players")
       .update({ lives: newLives, is_active: !isEliminated })
       .eq("room_id", roomId)
-      .eq("user_id", loserUserId);
+      .eq("user_id", loserUserId)
+      .eq("is_active", true); // never revive a player who just left
 
     if (updateError) throw new Error("Failed to update lives: " + updateError.message);
 
     // Write life_lost game event for persistence
-    await supabaseAdmin.from("game_events").insert({
-      room_id: roomId,
-      user_id: loserUserId,
-      type: "life_lost",
-      payload: { userId: loserUserId, newLives, isEliminated, livesLost },
-    });
+    if (!shielded) {
+      await supabaseAdmin.from("game_events").insert({
+        room_id: roomId,
+        user_id: loserUserId,
+        type: "life_lost",
+        payload: { userId: loserUserId, newLives, isEliminated, livesLost },
+      });
+    }
 
     // Check if game is over
     const { data: activePlayers } = await supabaseAdmin
@@ -106,6 +133,7 @@ Deno.serve(async (req: Request) => {
       .eq("is_active", true);
 
     let winnerUserId: string | null = null;
+    let nextStarterUserId: string | null = null;
     if (activePlayers && activePlayers.length === 1) {
       winnerUserId = activePlayers[0].user_id;
 
@@ -120,6 +148,8 @@ Deno.serve(async (req: Request) => {
         type: "game_over",
         payload: { winnerUserId },
       });
+    } else {
+      nextStarterUserId = nextUserId;
     }
 
     return new Response(
@@ -127,11 +157,13 @@ Deno.serve(async (req: Request) => {
         wasHonest,
         loserUserId,
         livesLost,
+        shielded,
         newLives,
         isEliminated,
         revealedRoll: actualRoll,
         declared,
         winnerUserId,
+        nextStarterUserId,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

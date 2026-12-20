@@ -5,14 +5,20 @@ const A = "user-A";
 const B = "user-B";
 
 describe("resolveChallenge", () => {
-  it("honest roll: challenger loses 2 lives", () => {
+  it("honest roll: challenger takes a strike", () => {
     const outcome = resolveChallenge(A, B, 62, [6, 2]);
     expect(outcome.wasHonest).toBe(true);
     expect(outcome.loserUserId).toBe(A);
-    expect(outcome.livesLost).toBe(2);
+    expect(outcome.livesLost).toBe(1);
   });
 
-  it("lying roll: previous player loses 1 life", () => {
+  it("roll beats the claim: still honest", () => {
+    const outcome = resolveChallenge(A, B, 62, [4, 4]);
+    expect(outcome.wasHonest).toBe(true);
+    expect(outcome.loserUserId).toBe(A);
+  });
+
+  it("lying roll: bluffer takes a strike", () => {
     const outcome = resolveChallenge(A, B, 62, [5, 1]);
     expect(outcome.wasHonest).toBe(false);
     expect(outcome.loserUserId).toBe(B);

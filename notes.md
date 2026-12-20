@@ -5,7 +5,7 @@
 ## Game Rules
 
 ### Overview
-2–6 players. Each player starts with 5 lives. Players take turns rolling two dice under a cup, peeking privately, and declaring a value. You can lie. Players can challenge the previous roll before taking their turn. Last player with lives wins.
+2–6 players (source of truth: miadicegame.com + the printed rules sheet). Collect 5 strikes and you're eliminated — the app stores this as 5 `lives` counting down. Players take turns rolling two dice under a cup, peeking privately, and declaring a value. You can lie. The next player can challenge the claim before taking their turn. Last player remaining wins.
 
 ### Reading a Roll
 Always read the higher die first. Rolling a 2 and a 6 = **62**, not 26.
@@ -17,24 +17,50 @@ Always read the higher die first. Rolling a 2 and a 6 = **62**, not 26.
 
 ### Turn Order
 - A random player starts each game
-- Play goes in a circle; each player must declare a value **higher** than the previous declaration
-- If you can't beat it (or don't want to admit it), you can lie and declare anything higher
+- Play goes in a circle; each claim must **meet or beat** the previous one (ties allowed)
+- If your actual roll meets or beats the previous claim you can state it honestly; if not, you must bluff higher
+- **MiA! chain:** after a MiA! claim the next player may still claim MiA! (a tie), until someone challenges
 
 ### Lying & Bluffing
-- You may declare any value — you are not required to be honest
-- Common reason to lie: your actual roll is lower than what was declared before you
+- You are not required to be honest — but you can never claim lower than the current call
+- A claim counts as honest if the real roll **meets or beats** it
 
 ### Challenging ("Pulling It")
-Before picking up the cup on your turn, you may "pull it" — lift the cup to reveal the previous player's actual roll:
-- **Previous player was lying** → they lose **1 life**
-- **Previous player was telling the truth** → you lose **2 lives**
+Before picking up the cup on your turn, you may "pull it" — lift the cup to reveal the previous player's actual roll. Whoever loses the challenge loses exactly **one point (1 strike)** — never more. (The older printed brochure had a caught liar take 2; the app's rule is 1, enforced in `resolve-challenge` and `utils/challenge.ts`.)
+- **Bluff caught** (real roll is below the claim) → the bluffer takes **1 strike**, and the challenger rolls next
+- **Challenge wrong** (real roll meets or beats the claim) → the challenger takes **1 strike** and passes the cup (the next player rolls)
 
-### Losing a Life & Restarting
-- Whenever a life is lost (from failing to beat the score OR a challenge), the score **resets**
-- The player after the one who lost a life starts fresh — no minimum to beat
+### After a Strike
+- The score **resets** — the player who rolls next starts fresh, no minimum to beat
 
 ### Elimination
 A player at 0 lives is out. Game ends when one player remains.
+
+### Turn clock & leaving
+- Each turn has a **30 second** clock (`utils/turnClock.ts`, mirrored as `TURN_SECONDS` in `_shared/turns.ts`). Run it out and you take **1 strike**; the round restarts with the next seat.
+- The server owns the clock (`rooms.turn_started_at`). Every client reports an overdue turn to `turn-timeout`; the server checks its own clock and only the first report lands (`claimTimeout`). A round after a challenge starts its clock once the reveal has played.
+- The server deals the seats: when a room goes active, a trigger shuffles `turn_order` and sets `current_turn_user_id` (20240019). The game screen always loads its starting state from the server.
+- Backing out of a lobby gives up your seat (delete-own-row policy, lobby only). Rooms only take new players while in the lobby with a free seat (20240018).
+- Leaving mid-game asks to confirm, then eliminates you (`handle-disconnect`, called on yourself). The table sees a "left the table" banner.
+- A dropped connection does **not** eliminate you: your seat stays, your turns run out on the clock (1 strike each), and you can come back any time while you have strikes left — the hub's Play tab shows **Rejoin your game**. (The old host presence check that eliminated a player after 2 minutes away is gone.)
+- Broadcasts are fire-and-forget, so the game screen also checks the server's turn every 4s and resyncs if it stays out of step for two checks (a missed broadcast) — no more "the cup is with me" on a stale screen.
+
+### Spectating
+- Anyone signed in can watch a game in play: enter a started game's code in **Join with Code**, or tap **Watch** on a Quick Match under **Live now** on the Play tab. Private rooms aren't listed.
+- `room_players` is readable by everyone once a room has left the lobby (20240021). Spectators get no emote tray and don't report the turn clock; eliminated players stay seated and watch the rest of the game.
+
+### Super Cups (optional mode)
+Purchasable one-shot powers (`utils/superCups.ts`, priced in `_shared/catalog.ts` as `supercup_<id>`). The Gold Cup is never sold alone: it comes only in `bundle_supercups`, which grants all six (`create-checkout` refuses `supercup_gold`, and the bundle once all six are owned). Bought once via Stripe and owned permanently (`entitlements`). Each player may play **one Super Cup per game**, on **their own turn**, only at tables with **Super Cups** mode on (`rooms.super_cups`): private rooms where the host picked it, and **Super Cup Match** (`rooms.type = 'quickmatch_super'`), a matchmade pool of its own. Regular Quick Match is always Classic. Super Cups games are never ranked. The server checks ownership, the mode, the turn, and the one-per-game rule (`super_cup_uses`, primary key room + player). Gold, Green, Red and Black go through `use-super-cup`; Blue and Purple are played with the call through `declare-roll`.
+
+Turns are tracked server-side (`rooms.current_turn_user_id`, `previous_turn_user_id`, `current_declaration`, `turn_direction`, written only in `_shared/turns.ts`). `roll-dice`, `declare-roll`, `use-super-cup` and `resolve-challenge` all reject out-of-turn calls. `declare-roll` picks the next player, and `resolve-challenge` / `handle-disconnect` pick the next round's opener.
+- **Gold — Jackpot** (before rolling): roll is MiA! or 3-1, 50/50.
+- **Green — Sure Thing** (before rolling): roll is a random double.
+- **Blue — Hot Potato** (instead of rolling, needs a call): call blind and hand the cup to any player. The dice under the cup become your claim.
+- **Red — X-Ray** (before deciding, needs a call): you alone see the dice under the cup.
+- **Purple — Reverse** (when declaring): play direction flips after your call, and stays flipped into later rounds.
+- **Black — Shield** (arm on your turn, secret): the next challenge you lose costs no strike.
+
+Every play except Black is announced to the table.
 
 ---
 
@@ -116,7 +142,7 @@ Game state during an active round is handled via Supabase Realtime broadcast (ep
 
 ## Leaderboard & Ranking
 
-**Ranked = Quick Match only.** Private games never affect trophies (prevents collusion/farming).
+**Ranked = classic Quick Match only** (`rooms.type = 'quickmatch'`). Private games never affect trophies (prevents collusion/farming), and neither does Super Cup Match (paid powers). Room type can't be changed by clients, and a constraint ties `super_cups` to it for matchmade rooms, so nobody can switch a ranked game's mode.
 
 ### Tables (migrations `20240010`–`20240012`)
 - `player_stats` — `trophies`, `games_ranked`, `wins`, `streak`, `best_streak`. World-readable to authenticated (the ladder); **no client write policy** — only the finalize edge function (service role) writes.
@@ -129,7 +155,7 @@ Game state during an active round is handled via Supabase Realtime broadcast (ep
 Placement, not win/lose: your delta = (players you outlast − players who outlast you) × `K` (8). Scales with lobby size, so a 6-player win (+40) ≫ a 2-player win (+8). Losses are **softened** (halved) and clamped to your **tier floor** (you can't drop out of a tier). Winner gets a **streak bonus**: +5 per win past the 2nd, capped +25. (MiA!-win bonus is a planned follow-up — needs a game-logic flag.)
 
 ### Tiers — the Bluffer's Ladder
-Mark → Fibber → Bluffer → Hustler → Shark → Con Artist (floors 0/300/700/1200/1800/2500). The current global **#1 is "the Mia"** (king-of-the-hill) and gets an exclusive 👑 crown emote appended to their in-game picker (`fetchIsMia`).
+Mark → Fibber → Bluffer → Hustler → Shark → Con Artist (floors 0/300/700/1200/1800/2500). The current global **#1 is "MIA"** (king-of-the-hill) and gets an exclusive 👑 crown emote appended to their in-game picker (`fetchIsMia`).
 
 ### Friends
 Add by **friend code** (auto-accepts if a mutual request already exists) or **"+ Add" from the ranked game-over screen**. Global + Friends leaderboards share one row component; the Friends board includes you + accepted friends (0-game friends show at 0).

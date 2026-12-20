@@ -15,6 +15,7 @@ import { COLORS, FONT } from "@/theme";
 
 const C = COLORS;
 const MONO = FONT.brand;
+const DISPLAY = FONT.display;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface VerdictSheetProps {
@@ -23,6 +24,7 @@ interface VerdictSheetProps {
   loserName: string;
   loserIsYou?: boolean;
   livesLost: number;
+  shielded?: boolean; // loser's Black Cup took the strike
   isEliminated: boolean;
   revealedRoll: Roll;
   declared: Declaration;
@@ -35,6 +37,7 @@ export function VerdictSheet({
   loserName,
   loserIsYou,
   livesLost,
+  shielded,
   isEliminated,
   revealedRoll,
   declared,
@@ -58,7 +61,7 @@ export function VerdictSheet({
       {/* Tap the backdrop to dismiss early (it also auto-closes) */}
       <AnimatedPressable
         onPress={onContinue}
-        style={[scrimStyle, { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.72)" }]}
+        style={[scrimStyle, { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: C.scrim }]}
       />
       <Animated.View
         style={[
@@ -70,7 +73,7 @@ export function VerdictSheet({
             borderTopLeftRadius: 28,
             borderTopRightRadius: 28,
             borderWidth: 1,
-            borderColor: "#22242a",
+            borderColor: C.border,
             paddingTop: 14,
             paddingBottom: 40,
             paddingHorizontal: 28,
@@ -78,12 +81,12 @@ export function VerdictSheet({
           },
         ]}
       >
-        <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#2c2e34", marginBottom: 20 }} />
+        <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: C.edge, marginBottom: 20 }} />
 
         <Text style={{ fontFamily: MONO, fontSize: 10, letterSpacing: 3, color: C.fgFaint, textTransform: "uppercase", marginBottom: 8 }}>
           The verdict
         </Text>
-        <Text style={{ fontSize: 38, fontWeight: "800", letterSpacing: -1, color: wasHonest ? C.truth : C.lie, marginBottom: 10 }}>
+        <Text style={{ fontFamily: DISPLAY, fontSize: 38, fontWeight: "700", letterSpacing: -1, color: wasHonest ? C.truth : C.lie, marginBottom: 10 }}>
           {wasHonest ? "TRUTH." : "LIE."}
         </Text>
         <Text style={{ fontFamily: MONO, fontSize: 12, color: C.fgMuted, marginBottom: 20, textAlign: "center", lineHeight: 18 }}>
@@ -98,9 +101,9 @@ export function VerdictSheet({
 
         <View
           style={{
-            backgroundColor: wasHonest ? "rgba(47,179,92,0.10)" : "rgba(239,68,68,0.10)",
+            backgroundColor: wasHonest ? C.truthTint : C.lieTint,
             borderWidth: 1,
-            borderColor: wasHonest ? "rgba(47,179,92,0.34)" : "rgba(239,68,68,0.34)",
+            borderColor: wasHonest ? C.truthLine : C.lieLine,
             borderRadius: 10,
             paddingHorizontal: 18,
             paddingVertical: 9,
@@ -108,8 +111,12 @@ export function VerdictSheet({
           }}
         >
           <Text style={{ fontFamily: MONO, color: wasHonest ? C.truth : C.lie, fontWeight: "700", fontSize: 13 }}>
-            {loserName} {loserIsYou ? "lose" : "loses"} {livesLost} {livesLost === 1 ? "life" : "lives"}
-            {isEliminated ? " — out" : ""}
+            {shielded
+              ? `${loserName} ${loserIsYou ? "block" : "blocks"} it — Black Cup shield`
+              : <>
+                  {loserName} {loserIsYou ? "take" : "takes"} {livesLost === 1 ? "a strike" : `${livesLost} strikes`}
+                  {isEliminated ? " — out" : ""}
+                </>}
           </Text>
         </View>
 

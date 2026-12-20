@@ -1,19 +1,16 @@
-import { View, Image } from "react-native";
+import { View } from "react-native";
+import { SkullAvatar } from "@/components/SkullAvatar";
+import { SKULLS, type SkullId } from "@/assets/characters/skulls";
+import { FILLER_TINTS, avatarColor } from "@/theme";
 
-// Character art registry. Real art drops in here later, keyed by characterId:
-//   rook: require("../../assets/characters/rook.png"),
-// Art is cover-fit into the seat's portrait frame (poker-app style), so it
-// should be a head-and-shoulders bust crop. Until then, a filler silhouette.
-const CHARACTERS: Record<string, number> = {};
-
-// Muted, slightly-varied filler colors so a table of silhouettes reads as
-// distinct people rather than clones.
-const FILLER_COLORS = ["#9aa0a8", "#8f958c", "#a09488", "#8b90a0", "#8aa098", "#a08b8b"];
+// Seat art. `characterId` is a skull id from the sheet (see utils/avatar.ts
+// for how a player gets one); anything else falls back to a filler silhouette
+// so an unknown id never leaves a seat empty.
 
 function fillerColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return FILLER_COLORS[h % FILLER_COLORS.length];
+  return FILLER_TINTS[h % FILLER_TINTS.length];
 }
 
 // Head-and-shoulders silhouette that fills a portrait frame from the bottom.
@@ -29,17 +26,26 @@ function BustFiller({ w, h, color }: { w: number; h: number; color: string }) {
   );
 }
 
+function isSkullId(id: string | undefined): id is SkullId {
+  return id != null && id in SKULLS;
+}
+
 interface PlayerCharacterProps {
-  seed: string;          // usually the player's id — drives the filler variant
-  characterId?: string;  // when set + present in CHARACTERS, renders real art
+  seed: string;          // the player's id — drives the filler variant
+  characterId?: string;  // a SkullId renders that skull; otherwise the filler
+  tint?: string;         // skull color; the mono neutral when unset
   width: number;         // portrait frame inner size
   height: number;
 }
 
-export function PlayerCharacter({ seed, characterId, width, height }: PlayerCharacterProps) {
-  const art = characterId ? CHARACTERS[characterId] : undefined;
-  if (art) {
-    return <Image source={art} style={{ width, height, resizeMode: "cover" }} />;
+export function PlayerCharacter({ seed, characterId, tint, width, height }: PlayerCharacterProps) {
+  if (isSkullId(characterId)) {
+    const size = Math.min(width, height);
+    return (
+      <View style={{ width, height, alignItems: "center", justifyContent: "center" }}>
+        <SkullAvatar skull={characterId} size={size} color={tint ?? avatarColor("mono")} />
+      </View>
+    );
   }
   return <BustFiller w={width} h={height} color={fillerColor(seed)} />;
 }
